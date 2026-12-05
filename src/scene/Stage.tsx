@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type JSX,
   type ReactNode,
   type RefObject,
@@ -96,6 +97,9 @@ export function Stage(p: {
 
   // The page has its colour before the first frame is drawn, and gets its old
   // one back when the stage goes away. From then on the backdrop keeps it in step.
+  // Counts the times the GPU gave the context back after losing it (Android does, in the background).
+  const [restored, setRestored] = useState(0)
+
   const first = useRef({ set: p.set, dim: p.dim })
   useLayoutEffect(() => {
     const style = document.documentElement.style
@@ -113,19 +117,30 @@ export function Stage(p: {
       dpr={quality.dpr}
       gl={{ antialias: false, powerPreference: 'high-performance' }}
       camera={{ fov: FOV, near: 0.5, far: 80, position: [0, 2.5, 9] }}
-      // The scene is drawn over nothing; the develop effect puts the backdrop behind it.
       onCreated={({ gl }) => {
-        gl.setClearColor(0x000000, 0)
-        lightAddsNoCover(gl)
+        prepare(gl)
+        // A lost and restored context comes back with a new state object from three (its own
+        // listener runs first), and the studio's light, baked once, is gone with the old one.
+        // Set the renderer up again and bake the light again.
+        gl.domElement.addEventListener('webglcontextrestored', () => {
+          prepare(gl)
+          setRestored((n) => n + 1)
+        })
       }}
       style={{ position: 'absolute', inset: 0, background: `var(${EDGE_VAR})` }}
     >
       <CameraRig target={target} dolly={p.dolly ?? 1} ease={p.cameraEase ?? 0} />
-      <Studio set={p.set} dim={p.dim} tier={tier} develop={develop} />
+      <Studio set={p.set} dim={p.dim} tier={tier} develop={develop} restored={restored} />
       {p.children}
       <Develop tier={tier} target={target} develop={develop} />
     </Canvas>
   )
+}
+
+/** The renderer as every stage wants it: the scene is drawn over nothing; the develop effect puts the backdrop behind it. */
+function prepare(gl: WebGLRenderer) {
+  gl.setClearColor(0x000000, 0)
+  lightAddsNoCover(gl)
 }
 
 /**
@@ -170,7 +185,7 @@ function useEased(target: number, seconds: number): RefObject<number> {
   return value
 }
 
-function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect }) {
+function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect; restored: number }) {
   const scene = useThree((s) => s.scene)
   const key = useRef<DirectionalLight>(null)
   const fill = useRef<DirectionalLight>(null)
@@ -192,7 +207,8 @@ function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect
   return (
     <>
       <Cyclorama set={p.set} dim={eased} develop={p.develop} />
-      <Softboxes />
+      {/* A new key after a context restore: a fresh cube map, baked again. */}
+      <Softboxes key={p.restored} />
       <directionalLight ref={key} position={KEY_POSITION} color={sceneTheme.keyLightColor} />
       <directionalLight ref={fill} position={[5, 2.5, 5]} color={sceneTheme.fillLightColor} />
 

@@ -136,6 +136,26 @@ describe('Rooms', () => {
     expect(new Set(ropes.map((r) => JSON.stringify(r))).size).toBeGreaterThan(3)
   })
 
+  it('demo welcome already shows the elf', async () => {
+    const g = await makeGift({ mode: 'pinata', demo: true })
+    const rec = await join(g.id, 'r')
+    const first = rec.msgs()[0]
+    expect(first).toMatchObject({
+      t: 'welcome', you: 'recipient',
+      state: { bot: true, phase: 'together', paused: false, seats: { giver: true, recipient: true } },
+    })
+    // no lobby blink: nothing the recipient receives ever says lobby or an empty giver seat
+    for (const m of rec.msgs()) {
+      if (m.t === 'welcome' || m.t === 'state') expect(m.state).toMatchObject({ bot: true, seats: { giver: true } })
+    }
+  })
+
+  it('demo welcome for the real giver has no elf', async () => {
+    const g = await makeGift({ mode: 'pinata', demo: true })
+    const giver = await join(g.id, 'g', KEY)
+    expect(giver.msgs()[0]).toMatchObject({ t: 'welcome', you: 'giver', state: { bot: false, seats: { giver: true } } })
+  })
+
   it('elf leaves when a real giver joins with the demo key', async () => {
     const g = await makeGift({ mode: 'pinata', demo: true })
     const rec = await join(g.id, 'r')

@@ -186,6 +186,9 @@ export class Rooms {
       (this.deps.clearTimeout ?? clearTimeout)(entry.dropTimer)
       entry.dropTimer = null
     }
+    // Seat the elf before the join (unless the joiner is the real giver), so the very first
+    // welcome of a demo gift already shows the giver seat held: no lobby blink for the judge.
+    if (!giverKeyValid) this.syncBot(entry, null)
     entry.clients.add(client)
     const { out } = entry.room.join(client.clientId!, giverKeyValid)
     this.route(entry, client, out)

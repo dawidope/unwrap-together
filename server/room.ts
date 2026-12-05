@@ -1,0 +1,253 @@
+import type { ClientMsg, Phase, Role, RoomState, ServerMsg } from '../shared/protocol'
+import {
+  TILE_COUNT, PEEL_REVEAL_RATIO, RIBBON_THRESHOLD, RIBBON_HOLD_MS, PULL_STALE_MS,
+  PINATA_HP, SWING_COOLDOWN_MS, PINATA_INTRO_MS, damageFor, clamp01, clampUnit,
+} from '../shared/rules'
+import { hashString } from '../shared/rng'
+import { toPublic, type GiftRecord } from './gift'
+
+export interface RoomSnapshot { phase: Phase; peeled: number[]; damage: number; hits: number; updatedAt: number }
+export type Audience = 'all' | 'others' | 'self'
+export interface Outgoing { to: Audience; msg: ServerMsg }
+export interface RoomDeps { now(): number; random(): number }
+
+/** Reserved client id the demo elf uses when it sends messages as the giver. */
+export const BOT_CLIENT_ID = 'bot'
+
+type SeatRole = 'giver' | 'recipient'
+interface Seat { clientId: string | null; connected: boolean }
+interface Pull { value: number; at: number }
+
+export class Room {
+  readonly gift: GiftRecord
+  dirty = false
+  onOpened?: (at: string) => void
+
+  private deps: RoomDeps
+  private phase: Phase
+  private peeled: number[] = []
+  private peeledSet = new Set<number>()
+  private damage = 0
+  private hits = 0
+  private seats: Record<SeatRole, Seat> = {
+    giver: { clientId: null, connected: false },
+    recipient: { clientId: null, connected: false },
+  }
+  private connected = new Set<string>()
+  private bot = false
+  private ribbon: Record<SeatRole, Pull> = { giver: { value: 0, at: 0 }, recipient: { value: 0, at: 0 } }
+  private heldSince: number | null = null
+  private lastSwingAt = -Infinity
+  private togetherElapsed = 0
+  private lastTickAt: number
+
+  constructor(gift: GiftRecord, deps: RoomDeps, snapshot?: RoomSnapshot | null) {
+    this.gift = gift
+    this.deps = deps
+    this.phase = 'lobby'
+    if (snapshot) {
+      this.phase = snapshot.phase
+      for (const id of snapshot.peeled) this.addTile(id)
+      this.damage = snapshot.damage
+      this.hits = snapshot.hits
+    }
+    if (gift.status === 'opened') this.phase = 'opened'
+    this.lastTickAt = deps.now()
+  }
+
+  roleOf(clientId: string): Role {
+    if (this.bot && clientId === BOT_CLIENT_ID) return 'giver'
+    if (this.seats.giver.clientId === clientId) return 'giver'
+    if (this.seats.recipient.clientId === clientId) return 'recipient'
+    return 'spectator'
+  }
+
+  join(clientId: string, giverKeyValid: boolean): { role: Role; out: Outgoing[] } {
+    const role: SeatRole = giverKeyValid ? 'giver' : 'recipient'
+    const other: SeatRole = role === 'giver' ? 'recipient' : 'giver'
+    if (this.seats[other].clientId === clientId) this.seats[other] = { clientId: null, connected: false }
+    this.seats[role] = { clientId, connected: true }
+    this.connected.add(clientId)
+    if (role === 'giver') this.bot = false
+    const out: Outgoing[] = []
+    this.advance(out)
+    if (!out.some((o) => o.msg.t === 'state')) out.push(this.stateMsg())
+    // welcome first so the joiner has a baseline, then the broadcast
+    out.unshift({ to: 'self', msg: { t: 'welcome', you: role, state: this.state(), gift: toPublic(this.gift) } })
+    return { role, out }
+  }
+
+  leave(clientId: string): Outgoing[] {
+    this.connected.delete(clientId)
+    for (const r of ['giver', 'recipient'] as const) {
+      if (this.seats[r].clientId === clientId) this.seats[r].connected = false
+    }
+    return [this.stateMsg()]
+  }
+
+  setBot(on: boolean): Outgoing[] {
+    this.bot = on
+    const out: Outgoing[] = []
+    this.advance(out)
+    if (!out.some((o) => o.msg.t === 'state')) out.push(this.stateMsg())
+    return out
+  }
+
+  isEmpty(): boolean {
+    return this.connected.size === 0
+  }
+
+  handle(clientId: string, msg: ClientMsg): Outgoing[] {
+    const role = this.roleOf(clientId)
+    const out: Outgoing[] = []
+    switch (msg.t) {
+      case 'react': {
+        if (typeof msg.emoji !== 'string' || msg.emoji.length === 0 || msg.emoji.length > 8) return out
+        out.push({ to: 'others', msg: { t: 'react', role, emoji: msg.emoji } })
+        return out
+      }
+      case 'pull': {
+        if (role === 'spectator' || this.gift.mode !== 'box' || this.phase !== 'together' || this.paused()) return out
+        if (typeof msg.amount !== 'number' || !Number.isFinite(msg.amount)) return out
+        const value = clamp01(msg.amount)
+        this.ribbon[role] = { value, at: this.deps.now() }
+        out.push({ to: 'others', msg: { t: 'pull', role, amount: value } })
+        this.advance(out)
+        return out
+      }
+      case 'peel': {
+        if (role !== 'recipient' || this.gift.mode !== 'box' || this.phase !== 'open' || this.paused()) return out
+        if (!Array.isArray(msg.tiles)) return out
+        const added: number[] = []
+        for (const id of msg.tiles) if (this.addTile(id)) added.push(id)
+        if (added.length === 0) return out
+        this.dirty = true
+        out.push({ to: 'others', msg: { t: 'peel', tiles: added } })
+        this.advance(out)
+        return out
+      }
+      case 'rope': {
+        if (role !== 'giver' || this.gift.mode !== 'pinata' || this.phase !== 'open' || this.paused()) return out
+        if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) return out
+        out.push({ to: 'others', msg: { t: 'rope', x: clampUnit(msg.x), y: clampUnit(msg.y) } })
+        return out
+      }
+      case 'swing': {
+        if (role !== 'recipient' || this.gift.mode !== 'pinata' || this.phase !== 'open' || this.paused()) return out
+        if (typeof msg.hit !== 'boolean' || !Number.isFinite(msg.power)) return out
+        const now = this.deps.now()
+        if (now - this.lastSwingAt < SWING_COOLDOWN_MS) return out
+        this.lastSwingAt = now
+        const damage = damageFor(msg.hit, msg.power)
+        if (damage > 0) {
+          this.damage += damage
+          this.hits += 1
+          this.dirty = true
+          const crackSeed = Math.floor(this.deps.random() * 2 ** 31)
+          out.push({ to: 'all', msg: { t: 'hit', damage, total: this.damage, crackSeed } })
+        } else {
+          out.push({ to: 'all', msg: { t: 'miss' } })
+        }
+        this.advance(out)
+        return out
+      }
+      default:
+        return out // hello, revealed: nothing to do
+    }
+  }
+
+  tick(): Outgoing[] {
+    const now = this.deps.now()
+    const dt = now - this.lastTickAt
+    this.lastTickAt = now
+    const out: Outgoing[] = []
+    if (this.phase === 'together' && this.gift.mode === 'pinata' && !this.paused()) this.togetherElapsed += dt
+    this.advance(out)
+    return out
+  }
+
+  state(): RoomState {
+    return {
+      giftId: this.gift.id, mode: this.gift.mode, phase: this.phase, paused: this.paused(),
+      seats: { giver: this.filled('giver'), recipient: this.filled('recipient') },
+      ribbon: { giver: this.pullValue('giver'), recipient: this.pullValue('recipient') },
+      peeled: [...this.peeled],
+      pinata: { damage: this.damage, hits: this.hits, hp: PINATA_HP, burstSeed: hashString(this.gift.id) },
+      bot: this.bot,
+    }
+  }
+
+  snapshot(): RoomSnapshot {
+    return { phase: this.phase, peeled: [...this.peeled], damage: this.damage, hits: this.hits, updatedAt: this.deps.now() }
+  }
+
+  // --- internals ---
+
+  private stateMsg(): Outgoing {
+    return { to: 'all', msg: { t: 'state', state: this.state() } }
+  }
+
+  private addTile(id: number): boolean {
+    if (!Number.isInteger(id) || id < 0 || id >= TILE_COUNT || this.peeledSet.has(id)) return false
+    this.peeledSet.add(id)
+    this.peeled.push(id)
+    return true
+  }
+
+  /** Seat has a connected human (the bot counts for the giver seat). */
+  private filled(role: SeatRole): boolean {
+    return this.seats[role].connected || (role === 'giver' && this.bot)
+  }
+
+  private paused(): boolean {
+    if (this.phase !== 'together' && this.phase !== 'open') return false
+    return !this.filled('giver') || !this.filled('recipient')
+  }
+
+  private pullValue(role: SeatRole): number {
+    const p = this.ribbon[role]
+    return this.deps.now() - p.at > PULL_STALE_MS ? 0 : p.value
+  }
+
+  private setPhase(phase: Phase, out: Outgoing[]): void {
+    this.phase = phase
+    this.dirty = true
+    out.push(this.stateMsg())
+  }
+
+  /** Evaluates phase transitions; appends a state broadcast per transition. */
+  private advance(out: Outgoing[]): void {
+    const now = this.deps.now()
+    if (this.phase === 'lobby' && this.filled('giver') && this.filled('recipient')) {
+      this.togetherElapsed = 0
+      this.lastTickAt = now
+      this.heldSince = null
+      this.setPhase('together', out)
+    }
+    if (this.phase === 'together' && !this.paused()) {
+      if (this.gift.mode === 'box') {
+        const ok = this.pullValue('giver') >= RIBBON_THRESHOLD && this.pullValue('recipient') >= RIBBON_THRESHOLD
+        if (!ok) this.heldSince = null
+        else {
+          this.heldSince ??= now
+          if (now - this.heldSince >= RIBBON_HOLD_MS) this.setPhase('open', out)
+        }
+      } else if (this.togetherElapsed >= PINATA_INTRO_MS) {
+        this.setPhase('open', out)
+      }
+    }
+    if (this.phase === 'open') {
+      if (this.gift.mode === 'box' && this.peeled.length / TILE_COUNT >= PEEL_REVEAL_RATIO) {
+        this.enterReveal(out)
+      } else if (this.gift.mode === 'pinata' && this.damage >= PINATA_HP) {
+        out.push({ to: 'all', msg: { t: 'burst', seed: hashString(this.gift.id) } })
+        this.enterReveal(out)
+      }
+    }
+  }
+
+  private enterReveal(out: Outgoing[]): void {
+    this.setPhase('reveal', out)
+    this.onOpened?.(new Date(this.deps.now()).toISOString())
+  }
+}

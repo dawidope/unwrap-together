@@ -1,16 +1,26 @@
 import { create } from 'zustand'
+import type { Link } from '../../camera/rtcLogic'
 
 /**
- * What changes many times a second while a gift is open: camera frames, the
- * grip on each end of the ribbon, the count of tiles off the box. It lives
- * outside the page's own state so that only the small captions that show it
- * render when it changes; the page, the Stage and the scene do not.
+ * What changes many times a second while a gift is open, or comes and goes
+ * with the call: the two faces, flipbook frames, the grip on each end of the
+ * ribbon, the count of tiles off the box. It lives outside the page's own
+ * state so that only the small captions that show it render when it changes;
+ * the page, the Stage and the scene do not.
  */
 export interface LiveState {
-  /** The camera frame this screen just sent, for its own chip. */
-  mine?: Blob
-  /** The partner's latest frame, while they keep coming. */
+  /** This screen's own camera and mic, while they are on. */
+  local?: MediaStream
+  /** The partner's picture, straight from their device, while it comes. */
+  remote?: MediaStream
+  /** The partner's latest flipbook frame through the room (the call could not go device to device), while they keep coming. */
   theirs?: Blob
+  /** Where the call stands. */
+  link: Link
+  /** The partner's voice is coming. */
+  voice: boolean
+  /** ...but the browser will not play it until this screen is tapped. */
+  deaf: boolean
   /** Grip on each end of the ribbon, 0..1. */
   pull: { giver: number; recipient: number }
   /** Tiles off the box. */
@@ -22,7 +32,8 @@ export interface LiveState {
 export type Act = keyof LiveState['acted']
 
 const START: LiveState = {
-  mine: undefined, theirs: undefined, pull: { giver: 0, recipient: 0 }, peeled: 0,
+  local: undefined, remote: undefined, theirs: undefined, link: 'idle', voice: false, deaf: false,
+  pull: { giver: 0, recipient: 0 }, peeled: 0,
   acted: { swing: false, pull: false, peel: false },
 }
 

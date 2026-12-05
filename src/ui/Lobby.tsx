@@ -72,7 +72,7 @@ export function Lobby(p: {
       )}
       <div className="ut-foot ut-mono" role="status">
         <span>{said ?? (p.role === 'giver' ? `Keep this page open · ${chime}` : `Room ${p.roomCode}`)}</span>
-        {!said && <span>{p.cameraOn ? 'Camera on · frames are never stored' : 'Camera off'}</span>}
+        {!said && <span>{p.cameraOn ? 'Camera & mic on · never stored' : 'Camera & mic off'}</span>}
       </div>
     </section>
   )

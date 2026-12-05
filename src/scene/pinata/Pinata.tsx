@@ -6,7 +6,7 @@ import { mulberry32 } from '../../../shared/rng'
 import { PINATA_HP, clamp01, clampUnit } from '../../../shared/rules'
 import { sfx } from '../../audio/sfx'
 import { roomEvents, type RoomEvent } from '../../net/events'
-import { Polaroid } from '../Polaroid'
+import { Polaroid, polaroidView } from '../Polaroid'
 import { getQualityTier } from '../quality'
 import { playSlowMo, resetTimeScale, timeScale } from '../slowmo'
 import { FLOOR_Y } from '../Stage'
@@ -43,6 +43,9 @@ const POLAROID_AT_QUICK = 0.5
 const HOIST = 3.2
 const HOIST_RATE = 1.2
 
+/** Where the pieces of the burst start: the centre of the star at rest, wherever it has swung to. */
+const BURST_ORIGIN = [0, STAR_Y, 0] as const
+
 const scratch = new Vector3()
 const scratchMatrix = new Matrix4()
 
@@ -64,8 +67,16 @@ export type PinataProps = {
    * reveal. Not called with reduced motion.
    */
   onSlowMo?(active: boolean): void
+  /**
+   * The polaroid starts to fall: ease the camera to `target` and `dolly`
+   * (the Stage's `cameraTarget` and `dolly`), which frame the print and the
+   * note where they land. Also called with reduced motion.
+   */
+  onRevealCamera?(view: { target: [number, number, number]; dolly: number }): void
   /** The polaroid is about to touch down: bring the lights back up (Stage `dim` to 0). */
   onRevealLights?(): void
+  /** Overrides the `prefers-reduced-motion` setting of the device (the lab's `?rm=1`). */
+  reducedMotion?: boolean
   /**
    * For a screen that joins late: the damage the star has already taken
    * (0..PINATA_HP) and in how many hits. Read once, when the piñata mounts.
@@ -86,8 +97,8 @@ export type PinataProps = {
  * This is content for a `<Stage>` that somebody else owns: it draws inside
  * the Canvas and never touches the Stage's props. It asks for what it needs
  * through callbacks: aim the camera at `PINATA_CAMERA_TARGET`, push in to
- * `BURST_DOLLY` on `onSlowMo(true)`, bring the lights up on
- * `onRevealLights()`. It can be mounted and unmounted while the Canvas lives.
+ * `BURST_DOLLY` on `onSlowMo(true)`, move it to the gift on
+ * `onRevealCamera(view)`, bring the lights up on `onRevealLights()`. It can be mounted and unmounted while the Canvas lives.
  *
  * `look` is accepted for the page's sake; the star has one look for now.
  */
@@ -141,6 +152,8 @@ export function Pinata(p: PinataProps): JSX.Element {
       /** Real seconds since the burst, and what has happened since. */
       burstAge: 0,
       quick: false,
+      /** Unmounted: nothing is reported any more. */
+      gone: false,
       falling: false,
       revealed: false,
       done: false,
@@ -200,9 +213,10 @@ export function Pinata(p: PinataProps): JSX.Element {
       } else if (e.t === 'burst') {
         if (state.burstSeed !== null || !star.current) return
         state.burstSeed = e.seed
-        // The star is gone in the same frame its pieces appear, where it was.
-        star.current.updateWorldMatrix(true, false)
-        burst.current?.fire(e.seed, star.current.matrixWorld)
+        // The star is gone in the same frame its pieces appear. They start
+        // where it hangs at rest, the same on every screen; the flash covers
+        // the little it had swung away from there.
+        burst.current?.fire(e.seed)
         star.current.visible = false
         parts.tassels.visible = false
         parts.shadow.visible = false
@@ -210,16 +224,21 @@ export function Pinata(p: PinataProps): JSX.Element {
         sfx.play('burst')
         setPhase('burst')
 
-        state.quick = matchMedia('(prefers-reduced-motion: reduce)').matches
+        state.quick = props.current.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches
         if (!state.quick) {
           props.current.onSlowMo?.(true)
-          void playSlowMo().then(() => props.current.onSlowMo?.(false))
+          // Not if this piñata is gone by then, or the room has moved on.
+          void playSlowMo().then(() => {
+            if (!state.gone) props.current.onSlowMo?.(false)
+          })
         }
       }
     }
 
     const off = roomEvents.on(onEvent)
+    state.gone = false
     return () => {
+      state.gone = true
       off()
       resetTimeScale()
     }
@@ -293,6 +312,7 @@ export function Pinata(p: PinataProps): JSX.Element {
       if (!state.falling && state.burstAge >= fallAt) {
         state.falling = true
         setPhase('fall')
+        props.current.onRevealCamera?.(polaroidView(view.current.width / view.current.height))
       }
       // With nothing to land, the beats still come, when the polaroid's would have.
       if (!props.current.gift) {
@@ -372,7 +392,7 @@ export function Pinata(p: PinataProps): JSX.Element {
       <primitive object={parts.tassels} />
       <primitive object={parts.shadow} scale={[2.3, 1, 1.5]} />
       <primitive object={parts.trail.mesh} />
-      <Burst ref={burst} reveal={phase === 'lit'} />
+      <Burst ref={burst} origin={BURST_ORIGIN} reveal={phase === 'lit'} />
       {p.gift && (
         <Polaroid
           {...p.gift}

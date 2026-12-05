@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { CanvasTexture, MathUtils, SRGBColorSpace, TextureLoader, type Group, type MeshStandardMaterial, type Texture } from 'three'
 import { sfx } from '../audio/sfx'
-import { BORDER, PHOTO, PRINT_W, drawPrint, drawSlip, handReady } from './polaroidArt'
+import { BORDER, PHOTO, PRINT_W, drawPrint, drawSlip, whenFacesReady } from './polaroidArt'
 import { getQualityTier } from './quality'
 import { timeScale } from './slowmo'
 import { FLOOR_Y } from './Stage'
@@ -13,7 +13,7 @@ const UNIT = WIDTH / PRINT_W
 const THICK = 0.012
 
 /** Paper gives back a little more light than the set puts on it, so white stays white under the film curve. */
-const PAPER_GLOW = 0.6
+const PAPER_GLOW = 0.3
 
 const DEG = Math.PI / 180
 
@@ -38,8 +38,44 @@ type Fall = {
  * The print stands on its lower edge and leans back, as a photograph propped
  * on a studio floor: laid flat it could not be read from the camera's height.
  */
-const PRINT_FALL: Fall = { x: 0.04, z: 0.3, lean: 15 * DEG, roll: -2.6 * DEG, yaw: 3 * DEG, from: 3.5, seconds: 2.6, sway: 0.34, swings: 1.6, phase: 0.6 }
-const SLIP_FALL: Fall = { x: -0.36, z: 0.66, lean: 48 * DEG, roll: -5 * DEG, yaw: 8 * DEG, from: 3.3, seconds: 2.5, sway: 0.3, swings: 2.1, phase: 2.4 }
+const PRINT_FALL: Fall = { x: 0.04, z: 0, lean: 15 * DEG, roll: -2.6 * DEG, yaw: 3 * DEG, from: 3.5, seconds: 2.6, sway: 0.34, swings: 1.6, phase: 0.6 }
+/** The slip's own fall; where it lands depends on the shape of the picture (`slipFall`). */
+const SLIP_FALL: Fall = { x: 0, z: 0, lean: 0, roll: -5 * DEG, yaw: 8 * DEG, from: 3.3, seconds: 2.5, sway: 0.3, swings: 2.1, phase: 2.4 }
+
+/** The Stage's camera looks down on the floor at this angle. */
+const CAMERA_ELEVATION = 15 * DEG
+
+/**
+ * Where the camera should look, and how close it should stand, to read the
+ * gift once it has landed: the middle of the print, with the print and the
+ * slip inside the Stage's free band. The owner of the Stage eases to it when
+ * the polaroid starts to fall. A tall picture is as wide as a phone, so the
+ * camera can stand closer.
+ */
+export function polaroidView(aspect: number): { target: [number, number, number]; dolly: number } {
+  // Tall: the slip lies under the print, so the middle of the two is lower.
+  return aspect < 1 ? { target: [0, 0.8, -0.22], dolly: 0.84 } : { target: [0, 0.92, -0.22], dolly: 0.9 }
+}
+
+/**
+ * Where the slip comes to rest. In a wide picture it stands beside the
+ * print, to its left. A tall picture has no room beside the print, so the
+ * slip lies in front of it, far enough forward that from the camera its top
+ * edge stays just under the print's lower edge.
+ */
+function slipFall(portrait: boolean, width: number, height: number): Fall {
+  const left = PRINT_FALL.x - WIDTH / 2
+  if (!portrait) {
+    return { ...SLIP_FALL, x: left - 0.14 - width / 2, z: PRINT_FALL.z + 0.12, lean: 20 * DEG, yaw: 10 * DEG }
+  }
+  const lean = 58 * DEG
+  const clear = 0.03
+  const z =
+    PRINT_FALL.z +
+    height * Math.sin(lean) +
+    (height * Math.cos(lean) * Math.cos(CAMERA_ELEVATION) + clear) / Math.sin(CAMERA_ELEVATION)
+  return { ...SLIP_FALL, x: left - 0.04 + width / 2, z, lean, yaw: 4 * DEG }
+}
 /** The slip leaves a little after the print. */
 const SLIP_AFTER = 0.5
 /** The settle after touching down: seconds until the sheet is still. */
@@ -163,23 +199,23 @@ export function Polaroid(p: {
   const density = getQualityTier() === 'high' ? 5 : 4
   const photo = usePhoto(p.photoUrl)
 
-  // The blank print at once; the words when the handwriting face has arrived.
-  const [written, setWritten] = useState(false)
-  useEffect(() => {
-    let live = true
-    void handReady().then(() => live && setWritten(true))
-    return () => {
-      live = false
-    }
-  }, [])
+  // The blank print at once; the words when the faces have arrived, and
+  // again if they arrive after a first writing in a fallback face.
+  const [written, setWritten] = useState(0)
+  useEffect(() => whenFacesReady(() => setWritten((n) => n + 1)), [])
 
   const print = useMemo(
-    () => drawPrint({ message: p.message, from: p.from, density, written }),
+    () => drawPrint({ message: p.message, from: p.from, density, written: written > 0 }),
     [p.message, p.from, density, written],
   )
   const slip = useMemo(
-    () => (p.note?.trim() && written ? drawSlip({ note: p.note, density }) : null),
+    () => (p.note?.trim() && written > 0 ? drawSlip({ note: p.note, density }) : null),
     [p.note, density, written],
+  )
+  const portrait = useThree((s) => s.size.height > s.size.width)
+  const slipTo = useMemo(
+    () => (slip ? slipFall(portrait, slip.width * UNIT, slip.height * UNIT) : SLIP_FALL),
+    [slip, portrait],
   )
   const printMap = usePrinted(print.canvas)
   const slipMap = usePrinted(slip?.canvas ?? null)
@@ -207,7 +243,7 @@ export function Polaroid(p: {
     }
     if (noteSheet.current) {
       const late = quick ? 0.15 : SLIP_AFTER
-      place(noteSheet.current, SLIP_FALL, t - late, slip ? slip.width * UNIT : 0.5, quick)
+      place(noteSheet.current, slipTo, t - late, slip ? slip.width * UNIT : 0.5, quick)
       if (now.hold || t < late) noteSheet.current.position.y = 40
     }
     // The picture comes up out of the dark as it falls, as a polaroid does.

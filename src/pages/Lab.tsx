@@ -218,6 +218,8 @@ function PinataLab() {
           initialDamage={totalRef.current}
           initialHits={hitsRef.current}
           giftId="lab-gift"
+          // `?rm=1` plays the burst as a device asking for reduced motion would see it.
+          reducedMotion={new URLSearchParams(location.search).get('rm') === '1' ? true : undefined}
           onSwing={(s) => {
             setLast(`${s.hit ? 'hit' : 'miss'}, power ${s.power.toFixed(2)}`)
             if (s.hit) hit(damageFor(true, s.power))

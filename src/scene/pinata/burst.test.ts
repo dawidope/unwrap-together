@@ -50,10 +50,42 @@ describe('burstParticles', () => {
 describe('burst simulation', () => {
   const run = (seed: number, seconds: number) => {
     const sim = createBurstSim(610)
-    loadBurstSim(sim, burstParticles(seed, counts), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.42, 0, 1])
+    loadBurstSim(sim, burstParticles(seed, counts), [0, 1.42, 0])
     for (let i = 0; i < Math.round(seconds / FIXED_STEP); i++) stepBurstSim(sim)
     return sim
   }
+
+  it('starts from the seed alone: every piece at its own offset from the origin, unturned', () => {
+    const particles = burstParticles(7, counts)
+    const a = createBurstSim(610)
+    const b = createBurstSim(610)
+    loadBurstSim(a, particles, [0, 1.42, 0])
+    loadBurstSim(b, burstParticles(7, counts), [0, 1.42, 0])
+    expect(Array.from(a.pos)).toEqual(Array.from(b.pos))
+    expect(Array.from(a.vel)).toEqual(Array.from(b.vel))
+    expect(Array.from(a.out)).toEqual(Array.from(b.out))
+    particles.forEach((p, i) => {
+      expect(a.pos[i * 3]).toBe(Math.fround(p.pos[0]))
+      expect(a.pos[i * 3 + 1]).toBe(Math.fround(p.pos[1] + 1.42))
+      expect(a.pos[i * 3 + 2]).toBe(Math.fround(p.pos[2]))
+      expect(a.vel[i * 3]).toBe(Math.fround(p.vel[0]))
+      expect(a.vel[i * 3 + 1]).toBe(Math.fround(p.vel[1]))
+      expect(a.vel[i * 3 + 2]).toBe(Math.fround(p.vel[2]))
+    })
+    // There is no pose to pass: the star's swing cannot reach the simulation.
+    expect(loadBurstSim.length).toBe(3)
+  })
+
+  it('rests on the floor it is given', () => {
+    const sim = createBurstSim(610, 0.5)
+    loadBurstSim(sim, burstParticles(7, counts), [0, 1.92, 0])
+    for (let i = 0; i < 14 * 120; i++) stepBurstSim(sim)
+    expect(sim.awake).toBe(0)
+    let lowest = Infinity
+    for (let i = 0; i < sim.count; i++) lowest = Math.min(lowest, sim.pos[i * 3 + 1])
+    expect(lowest).toBeGreaterThanOrEqual(0.5)
+    expect(lowest).toBeLessThan(0.52)
+  })
 
   it('is the same on every device: same seed, same state after the same steps', () => {
     expect(Array.from(run(7, 1.5).pos)).toEqual(Array.from(run(7, 1.5).pos))

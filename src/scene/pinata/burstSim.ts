@@ -28,6 +28,8 @@ const LIE_DOWN = 0.22
 /** The flying pieces as plain numbers. Nothing in here is allocated after it is created. */
 export interface BurstSim {
   capacity: number
+  /** Height of the floor. */
+  floor: number
   count: number
   /** Pieces still moving. */
   awake: number
@@ -41,7 +43,7 @@ export interface BurstSim {
   /** Rate of the tumble, radians per second. */
   omega: Float32Array
   rest: Float32Array
-  /** Height at which the piece lies on the floor. */
+  /** How far above the floor the piece lies when it is down. */
   lift: Float32Array
   phase: Float32Array
   /** The state one step ago, for drawing between steps. */
@@ -50,9 +52,10 @@ export interface BurstSim {
   out: Float32Array
 }
 
-export function createBurstSim(capacity: number): BurstSim {
+export function createBurstSim(capacity: number, floor = 0): BurstSim {
   return {
     capacity,
+    floor,
     count: 0,
     awake: 0,
     time: 0,
@@ -71,10 +74,16 @@ export function createBurstSim(capacity: number): BurstSim {
 }
 
 /**
- * Puts the pieces where the star was. `star` is the star's world matrix (16
- * numbers, column-major): positions and velocities turn with it.
+ * Puts the pieces around `origin`, the place the star hangs at rest. Nothing
+ * else goes in: not how the star was swinging or turned at that moment,
+ * which every device sees a little differently. The pieces are the seed's
+ * and the same everywhere.
  */
-export function loadBurstSim(s: BurstSim, particles: readonly BurstParticle[], star: ArrayLike<number>): void {
+export function loadBurstSim(
+  s: BurstSim,
+  particles: readonly BurstParticle[],
+  origin: readonly [number, number, number],
+): void {
   const n = Math.min(particles.length, s.capacity)
   s.count = n
   s.awake = n
@@ -83,14 +92,12 @@ export function loadBurstSim(s: BurstSim, particles: readonly BurstParticle[], s
     const p = particles[i]
     const k = BURST_KINDS.indexOf(p.kind)
     const o = i * 3
-    const [x, y, z] = p.pos
-    const [vx, vy, vz] = p.vel
-    s.pos[o] = star[0] * x + star[4] * y + star[8] * z + star[12]
-    s.pos[o + 1] = Math.max(BODY[k].lift, star[1] * x + star[5] * y + star[9] * z + star[13])
-    s.pos[o + 2] = star[2] * x + star[6] * y + star[10] * z + star[14]
-    s.vel[o] = star[0] * vx + star[4] * vy + star[8] * vz
-    s.vel[o + 1] = star[1] * vx + star[5] * vy + star[9] * vz
-    s.vel[o + 2] = star[2] * vx + star[6] * vy + star[10] * vz
+    s.pos[o] = p.pos[0] + origin[0]
+    s.pos[o + 1] = p.pos[1] + origin[1]
+    s.pos[o + 2] = p.pos[2] + origin[2]
+    s.vel[o] = p.vel[0]
+    s.vel[o + 1] = p.vel[1]
+    s.vel[o + 2] = p.vel[2]
     s.kind[i] = k
     s.asleep[i] = 0
     s.angle[i] = 0
@@ -147,8 +154,8 @@ export function stepBurstSim(s: BurstSim): void {
     pos[o + 2] += vz * h
     angle[i] += omega[i] * h
 
-    if (pos[o + 1] <= lift[i]) {
-      pos[o + 1] = lift[i]
+    if (pos[o + 1] <= s.floor + lift[i]) {
+      pos[o + 1] = s.floor + lift[i]
       if (vy < -0.5 && body.bounce > 0) {
         vy = -vy * body.bounce
         vx *= body.grip

@@ -4,15 +4,20 @@ import { sceneTheme } from '../theme'
 /**
  * The light of the burst: a white-hot core, a soft halo and a thin ring that
  * runs outward. A quad that faces the camera, added to the picture as light.
+ * `uSize` is its width in world units; the scene keeps it no larger than the
+ * light that is left.
  */
 export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     uniforms: {
       uSize: { value: 0.001 },
       uCore: { value: 0 },
+      /** Falloff of the core, in the quad's own units: the core keeps its size as the quad shrinks. */
+      uCoreTight: { value: 90 },
       uHalo: { value: 0 },
-      /** Radius of the ring as a share of the quad's half width, and its brightness. */
+      /** Radius of the ring as a share of the quad's half width, how thin it is, and its brightness. */
       uRing: { value: 0 },
+      uRingThin: { value: 60 },
       uRingGain: { value: 0 },
       uColor: { value: new Color(sceneTheme.lidLight) },
     },
@@ -27,22 +32,25 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uCore;
+      uniform float uCoreTight;
       uniform float uHalo;
       uniform float uRing;
+      uniform float uRingThin;
       uniform float uRingGain;
       uniform vec3 uColor;
       varying vec2 vAt;
       void main() {
         float d = length(vAt);
+        // Nothing to add outside the disc.
+        if (d > 1.0) discard;
         float fade = smoothstep(1.0, 0.7, d);
-        float core = exp(-d * d * 90.0);
-        float halo = pow(max(0.0, 1.0 - d), 3.0);
-        float ring = exp(-pow((d - uRing) * 60.0, 2.0));
-        // Thin rays, as a lens would draw them.
-        float a = atan(vAt.y, vAt.x);
-        float rays = pow(abs(sin(a * 3.0 + 0.4)), 300.0) * exp(-d * 7.0);
+        float core = exp(-d * d * uCoreTight);
+        float h = 1.0 - d;
+        float halo = h * h * h;
+        float r = (d - uRing) * uRingThin;
+        float ring = exp(-r * r);
         vec3 light = mix(uColor, vec3(1.0), 0.6) * core * uCore
-          + uColor * (halo * uHalo + rays * uCore * 0.12)
+          + uColor * halo * uHalo
           + uColor * vec3(1.0, 0.8, 0.55) * ring * uRingGain;
         gl_FragColor = vec4(light * fade, 1.0);
       }`,

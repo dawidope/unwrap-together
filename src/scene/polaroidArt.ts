@@ -24,13 +24,32 @@ const SIZES = [23, 21, 19, 17, 15.5]
 const ROOM = 92
 const LEADING = 0.96
 
-/** Waits for the handwriting face, but not for ever: a print in a fallback face beats no print. */
-export async function handReady(): Promise<void> {
-  if (typeof document === 'undefined' || !document.fonts) return
-  await Promise.race([
-    document.fonts.load(`32px ${HAND.split(',')[0]}`).catch(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, 2500)),
-  ])
+/**
+ * Calls `draw` when the print can be written: once the handwriting face and
+ * the mono face of the "P.S." have arrived. If they are slow, `draw` is
+ * called after 2.5 s anyway (a print in a fallback face beats no print) and
+ * again when they do arrive. Returns a function that stops it.
+ */
+export function whenFacesReady(draw: () => void): () => void {
+  if (typeof document === 'undefined' || !document.fonts) {
+    draw()
+    return () => undefined
+  }
+  let live = true
+  let arrived = false
+  const late = setTimeout(() => {
+    if (live && !arrived) draw()
+  }, 2500)
+  const faces = [`32px ${HAND.split(',')[0]}`, `9px ${MONO.split(',')[0]}`]
+  void Promise.all(faces.map((f) => document.fonts.load(f).catch(() => undefined))).then(() => {
+    arrived = true
+    clearTimeout(late)
+    if (live) draw()
+  })
+  return () => {
+    live = false
+    clearTimeout(late)
+  }
 }
 
 /** Breaks `text` into lines no wider than `width`, at spaces where it can and inside a word where it must. */

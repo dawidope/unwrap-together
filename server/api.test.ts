@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { handleApi, type ApiDeps } from './api.ts'
+import { handleApi, sniffImage, type ApiDeps } from './api.ts'
 import { MemoryStore } from './store.ts'
 import { RateLimiter } from './ratelimit.ts'
 import { sha256Hex } from '../shared/ids.ts'
@@ -18,11 +18,15 @@ function setup(limit = 20, demoLimit = 120) {
   return { store, deps }
 }
 
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46])
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d])
+const WEBP = new Uint8Array([...'RIFF'].map((c) => c.charCodeAt(0)).concat([0x24, 0, 0, 0], [...'WEBPVP8 '].map((c) => c.charCodeAt(0))))
+
 function form(over: Record<string, string | File> = {}): FormData {
   const f = new FormData()
   const base: Record<string, string | File> = {
     mode: 'pinata', look: 'kraft-ink', from: 'Ann', to: 'Bob', message: 'Hello there',
-    photo: new File([new Uint8Array([1, 2, 3])], 'p.jpg', { type: 'image/jpeg' }),
+    photo: new File([JPEG], 'p.jpg', { type: 'image/jpeg' }),
     ...over,
   }
   for (const [k, v] of Object.entries(base)) f.set(k, v)
@@ -65,6 +69,32 @@ describe('api', () => {
     const { deps } = setup()
     const f = new File(['hi'], 'p.txt', { type: 'text/plain' })
     expect((await handleApi(post(form({ photo: f })), deps))!.status).toBe(400)
+  })
+
+  it('rejects a text file declared image/jpeg', async () => {
+    const { deps } = setup()
+    const f = new File(['<svg onload=alert(1)>'], 'p.jpg', { type: 'image/jpeg' })
+    const res = (await handleApi(post(form({ photo: f })), deps))!
+    expect(res.status).toBe(400)
+    expect((await body(res)).error).toMatch(/JPEG/)
+  })
+
+  it('stores a photo as the type its bytes say, and serves it with nosniff', async () => {
+    const { deps } = setup()
+    const f = new File([PNG], 'p.jpg', { type: 'image/jpeg' })
+    const { id } = await body(await handleApi(post(form({ photo: f })), deps))
+    const res = (await handleApi(json(`/api/photos/${id}`, 'GET'), deps))!
+    expect(res.headers.get('content-type')).toBe('image/png')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
+  it('sniffs JPEG, PNG and WebP and nothing else', () => {
+    expect(sniffImage(JPEG)).toBe('image/jpeg')
+    expect(sniffImage(PNG)).toBe('image/png')
+    expect(sniffImage(WEBP)).toBe('image/webp')
+    expect(sniffImage(new TextEncoder().encode('GIF89a......'))).toBeNull()
+    expect(sniffImage(new Uint8Array([0xff, 0xd8]))).toBeNull()
+    expect(sniffImage(new Uint8Array())).toBeNull()
   })
 
   it('rejects message over 280 chars', async () => {

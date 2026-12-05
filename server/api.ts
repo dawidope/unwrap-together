@@ -24,6 +24,15 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 const err = (message: string, status = 400) => json({ error: message }, status)
 
+/** The image type the bytes themselves say, whatever the upload claims: JPEG, PNG or WebP, else null. */
+export function sniffImage(b: Uint8Array): string | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if (b.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return 'image/png'
+  const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to))
+  if (b.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
 async function createGift(deps: ApiDeps, g: Omit<GiftRecord, 'id' | 'giverKeyHash' | 'createdAt' | 'status'>, photo: ArrayBuffer, type: string) {
   const id = newGiftId()
   const giverKey = newGiverKey()
@@ -52,9 +61,13 @@ async function postGift(req: Request, deps: ApiDeps) {
   if (!(photo instanceof File)) return err('A photo is required.')
   if (!PHOTO_TYPES.includes(photo.type)) return err('Photo must be a JPEG, WebP or PNG image.')
   if (photo.size > MAX_PHOTO_BYTES) return err('Photo must be 2.5 MB or smaller.')
+  const bytes = await photo.arrayBuffer()
+  // The declared type is only a claim: the bytes have to be one of the three images too, and are stored as what they are.
+  const type = sniffImage(new Uint8Array(bytes))
+  if (!type) return err('Photo must be a JPEG, WebP or PNG image.')
   const g: Parameters<typeof createGift>[1] = { mode: mode as Mode, look: look as LookId, from, to, message }
   if (note) g.note = note
-  return createGift(deps, g, await photo.arrayBuffer(), photo.type)
+  return createGift(deps, g, bytes, type)
 }
 
 async function postDemo(req: Request, url: URL, deps: ApiDeps) {
@@ -119,7 +132,9 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response |
       return withId('GET', async (pid) => {
         const p = await deps.store.getPhoto(pid)
         if (!p) return err('Photo not found', 404)
-        return new Response(p.bytes, { headers: { 'content-type': p.type, 'cache-control': 'public, max-age=31536000, immutable' } })
+        return new Response(p.bytes, {
+          headers: { 'content-type': p.type, 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=31536000, immutable' },
+        })
       })
     case 'reactions':
       if (parts.length === 2 && ID_RE.test(id) && m === 'POST') return postReaction(req, id, deps)

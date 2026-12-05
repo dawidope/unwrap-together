@@ -5,6 +5,7 @@ import GiftPage from './pages/GiftPage'
 import Lab from './pages/Lab'
 import Landing from './pages/Landing'
 import NotFound from './pages/NotFound'
+import './ui/theme.css'
 
 export default function App() {
   return (

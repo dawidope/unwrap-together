@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { hashString, mulberry32 } from './rng'
+import { hashString, mulberry32 } from './rng.ts'
 
 it('mulberry32 is deterministic', () => {
   const a = mulberry32(42), b = mulberry32(42)

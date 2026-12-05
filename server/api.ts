@@ -1,0 +1,125 @@
+import { newGiftId, newGiverKey, sha256Hex } from '../shared/ids.ts'
+import type { LookId, Mode } from '../shared/protocol.ts'
+import { toPublic, type GiftRecord } from './gift.ts'
+import type { RateLimiter } from './ratelimit.ts'
+import type { Store } from './store.ts'
+
+export interface ApiDeps {
+  store: Store; now(): number; limiter: RateLimiter; ip(req: Request): string; demoPhoto(): Promise<ArrayBuffer>
+}
+
+export const MAX_PHOTO_BYTES = 2.5 * 1024 * 1024
+const MODES: readonly string[] = ['box', 'pinata']
+const LOOKS: readonly string[] = ['bone-cinnabar', 'kraft-ink', 'fir-brass', 'midnight-snow']
+const PHOTO_TYPES: readonly string[] = ['image/jpeg', 'image/webp', 'image/png']
+const ID_RE = /^[0-9A-Za-z]{10}$/
+const FRAME_PREFIX = 'data:image/jpeg;base64,'
+const DEMO_MESSAGE = 'Some gifts take two to open. Thanks for holding on — merry Christmas!'
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+const err = (message: string, status = 400) => json({ error: message }, status)
+
+async function createGift(deps: ApiDeps, g: Omit<GiftRecord, 'id' | 'giverKeyHash' | 'createdAt' | 'status'>, photo: ArrayBuffer, type: string) {
+  const id = newGiftId()
+  const giverKey = newGiverKey()
+  await deps.store.putPhoto(id, photo, type)
+  await deps.store.putGift({
+    ...g, id, giverKeyHash: await sha256Hex(giverKey),
+    createdAt: new Date(deps.now()).toISOString(), status: 'wrapped',
+  })
+  return json({ id, giverKey, recipientUrl: '/g/' + id, giverUrl: `/g/${id}?k=${giverKey}` }, 201)
+}
+
+async function postGift(req: Request, deps: ApiDeps) {
+  if (!(req.headers.get('content-type') ?? '').includes('multipart/form-data')) return err('Expected a multipart form.')
+  if (!deps.limiter.allow(deps.ip(req))) return err('Too many gifts, try again later.', 429)
+  let form: FormData
+  try { form = await req.formData() } catch { return err('Could not read the form.') }
+  const text = (k: string) => { const v = form.get(k); return typeof v === 'string' ? v.trim() : '' }
+  const mode = text('mode'), look = text('look'), from = text('from'), to = text('to'), message = text('message'), note = text('note')
+  if (!MODES.includes(mode)) return err('Mode must be box or pinata.')
+  if (!LOOKS.includes(look)) return err('Unknown wrapping look.')
+  if (from.length < 1 || from.length > 40) return err('"From" must be 1 to 40 characters.')
+  if (to.length < 1 || to.length > 40) return err('"To" must be 1 to 40 characters.')
+  if (message.length < 1 || message.length > 280) return err('Message must be 1 to 280 characters.')
+  if (note.length > 120) return err('Note must be at most 120 characters.')
+  const photo = form.get('photo')
+  if (!(photo instanceof File)) return err('A photo is required.')
+  if (!PHOTO_TYPES.includes(photo.type)) return err('Photo must be a JPEG, WebP or PNG image.')
+  if (photo.size > MAX_PHOTO_BYTES) return err('Photo must be 2.5 MB or smaller.')
+  const g: Parameters<typeof createGift>[1] = { mode: mode as Mode, look: look as LookId, from, to, message }
+  if (note) g.note = note
+  return createGift(deps, g, await photo.arrayBuffer(), photo.type)
+}
+
+async function postDemo(req: Request, url: URL, deps: ApiDeps) {
+  const mode = url.searchParams.get('mode') ?? 'pinata'
+  if (!MODES.includes(mode)) return err('Mode must be box or pinata.')
+  if (!deps.limiter.allow(deps.ip(req))) return err('Too many gifts, try again later.', 429)
+  return createGift(
+    deps,
+    { mode: mode as Mode, look: 'bone-cinnabar', from: 'The Elves', to: 'You', message: DEMO_MESSAGE, demo: true },
+    await deps.demoPhoto(), 'image/jpeg',
+  )
+}
+
+async function postReaction(req: Request, id: string, deps: ApiDeps) {
+  const gift = await deps.store.getGift(id)
+  if (!gift) return err('Gift not found', 404)
+  if (gift.status !== 'opened') return err('The gift has not been opened yet.', 403)
+  let body: unknown
+  try { body = await req.json() } catch { return err('Expected JSON.') }
+  const frames = (body as { frames?: unknown } | null)?.frames
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > 30) return err('Send 1 to 30 frames.')
+  if (!frames.every((f) => typeof f === 'string' && f.startsWith(FRAME_PREFIX) && f.length <= 60_000)) return err('Frames must be JPEG data URLs of at most 60000 characters.')
+  if (!(await deps.store.putReaction(id, frames as string[]))) return err('A reaction already exists.', 409)
+  return json({ ok: true }, 201)
+}
+
+async function getReaction(url: URL, id: string, deps: ApiDeps) {
+  const gift = await deps.store.getGift(id)
+  if (!gift) return err('Gift not found', 404)
+  const k = url.searchParams.get('k')
+  if (!k || (await sha256Hex(k)) !== gift.giverKeyHash) return err('Forbidden', 403)
+  const frames = await deps.store.getReaction(id)
+  return frames ? json({ frames }) : err('No reaction yet', 404)
+}
+
+export async function handleApi(req: Request, deps: ApiDeps): Promise<Response | null> {
+  const url = new URL(req.url)
+  if (!url.pathname.startsWith('/api/')) return null
+  const parts = url.pathname.split('/').filter(Boolean).slice(1) // after "api"
+  const [res, id] = parts
+  const m = req.method
+  const only = (method: string, run: () => Promise<Response>) => (m === method ? run() : err('Method not allowed', 405))
+  const withId = (method: string, run: (id: string) => Promise<Response>) =>
+    parts.length !== 2 || !ID_RE.test(id) ? err('Not found', 404) : only(method, () => run(id))
+
+  switch (res) {
+    case 'health':
+      if (parts.length !== 1) break
+      return only('GET', async () => {
+        try { return json({ ok: true, blobs: await deps.store.ping() }) } catch { return json({ ok: true, blobs: false }) }
+      })
+    case 'demo':
+      if (parts.length !== 1) break
+      return only('POST', () => postDemo(req, url, deps))
+    case 'gifts':
+      if (parts.length === 1) return only('POST', () => postGift(req, deps))
+      return withId('GET', async (gid) => {
+        const g = await deps.store.getGift(gid)
+        return g ? json(toPublic(g)) : err('Gift not found', 404)
+      })
+    case 'photos':
+      return withId('GET', async (pid) => {
+        const p = await deps.store.getPhoto(pid)
+        if (!p) return err('Photo not found', 404)
+        return new Response(p.bytes, { headers: { 'content-type': p.type, 'cache-control': 'public, max-age=31536000, immutable' } })
+      })
+    case 'reactions':
+      if (parts.length === 2 && ID_RE.test(id) && m === 'POST') return postReaction(req, id, deps)
+      return withId('GET', (rid) => getReaction(url, rid, deps))
+  }
+  return err('Not found', 404)
+}

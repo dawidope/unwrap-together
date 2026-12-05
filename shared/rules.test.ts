@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { TILE_COUNT, damageFor } from './rules'
+import { TILE_COUNT, damageFor } from './rules.ts'
 
 it('damageFor', () => {
   expect(damageFor(false, 1)).toBe(0)

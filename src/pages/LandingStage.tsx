@@ -15,10 +15,10 @@ function Drawn(p: { then?(): void }) {
   return null
 }
 
-/** The live studio for the landing page: the day set and the wrapped box, tied and untouched, turning slowly. */
+/** The live studio for the landing page: the day set and the wrapped box, tied and untouched, turning slowly, with a sprig of fir and a bauble beside it. */
 export default function LandingStage(p: { onReady?(): void }) {
   return (
-    <Stage set="day" dim={0}>
+    <Stage set="day" dim={0} festive="hero">
       <Turntable turning>
         <Box role="spectator" look="bone-cinnabar" interactive={false} onPull={nothing} onPeel={nothing} onRevealDone={nothing} />
       </Turntable>

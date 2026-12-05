@@ -192,4 +192,58 @@ const join: Recipe = (v) => {
   return end
 }
 
-export const recipes: Record<string, Recipe> = { rustle, rip, zip, whack, crack, whoosh, burst, chime, thump, join }
+/** One struck bell: a fundamental and a few overtones, the higher ones dying first. */
+function bell(v: Voice, f: number, peak: number, start: number, ring: number) {
+  const partials = [
+    { ratio: 1, level: 1, ring: 1 },
+    { ratio: 2, level: 0.38, ring: 0.62 },
+    { ratio: 3.01, level: 0.14, ring: 0.36 },
+    { ratio: 4.18, level: 0.06, ring: 0.2 },
+  ]
+  for (const p of partials) {
+    const d = (ring * p.ring) / v.r
+    const o = tone(v, 'sine', f * p.ratio * v.r, f * p.ratio * v.r, d + 0.02, start)
+    const a = amp(v)
+    env(v, a.node, peak * p.level * v.g, 0.012, d, start)
+    o.connect(a.node)
+  }
+  return start + ring / v.r
+}
+
+/**
+ * Sleigh bells, shaken a few times and left to settle: each shake is a handful of small high
+ * bells, slightly out of tune with one another, and the faint tick of the clappers.
+ */
+const bells: Recipe = (v) => {
+  const pitches = [2637, 3136, 3520, 4186, 4699, 5274]
+  const shakes = [0, 0.12, 0.23, 0.37, 0.52, 0.7, 0.92, 1.2]
+  let end = 0
+  shakes.forEach((at, i) => {
+    const start = at / v.r
+    // The shaking dies away.
+    const level = 0.12 * (1 - i * 0.09) * rnd(0.7, 1)
+    for (let k = 0; k < 3; k++) {
+      const f = pitches[Math.floor(rnd(0, pitches.length))] * rnd(0.985, 1.015) * v.r
+      const ring = rnd(0.1, 0.22) / v.r
+      const o = tone(v, 'sine', f, f, ring + 0.02, start + k * 0.006)
+      const a = amp(v)
+      env(v, a.node, (level * v.g) / (1 + k * 0.5), 0.002, ring, start + k * 0.006)
+      o.connect(a.node)
+      end = Math.max(end, start + ring + 0.03)
+    }
+    noiseHit(v, 'highpass', 6500 * v.r, 6500 * v.r, 0.7, level * 0.3, 0.001, 0.03 / v.r, start)
+  })
+  return end + 0.05
+}
+
+/** A soft chord of bells for the reveal: C major, rolled from the bottom, left to ring. */
+const reveal: Recipe = (v) => {
+  const notes = [523.25, 659.25, 783.99, 1046.5]
+  let end = bell(v, 261.63, 0.07, 0, 2.6)
+  notes.forEach((f, i) => {
+    end = Math.max(end, bell(v, f, 0.11 - i * 0.012, (i * 0.075) / v.r, 2.4 - i * 0.2))
+  })
+  return end + 0.1
+}
+
+export const recipes: Record<string, Recipe> = { rustle, rip, zip, whack, crack, whoosh, burst, chime, thump, join, bells, reveal }

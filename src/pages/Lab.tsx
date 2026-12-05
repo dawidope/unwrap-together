@@ -86,8 +86,22 @@ function StageLab() {
           <input type="checkbox" checked={phone} onChange={(e) => setPhone(e.target.checked)} />{' '}
           390 x 844 frame
         </label>
+        <FestiveLink />
       </div>
     </div>
+  )
+}
+
+/** A link that turns Christmas on the stage off or on (`?festive=0`), keeping the rest of the address. */
+function FestiveLink() {
+  const q = new URLSearchParams(location.search)
+  const on = q.get('festive') !== '0'
+  if (on) q.set('festive', '0')
+  else q.delete('festive')
+  return (
+    <span>
+      festive: <b>{on ? 'on' : 'off'}</b> (<a href={`?${q}`}>{on ? 'turn off' : 'turn on'}</a>)
+    </span>
   )
 }
 
@@ -288,6 +302,7 @@ function PinataLab() {
           tier: <b>{tier}</b> (<a href="?mode=pinata&q=high">high</a> / <a href="?mode=pinata&q=low">low</a> /{' '}
           <a href="?mode=pinata">auto</a>)
         </span>
+        <FestiveLink />
         <span>
           draw calls: <span ref={calls}>…</span>
         </span>
@@ -513,6 +528,7 @@ function BoxLab() {
           tier: <b>{tier}</b> (<a href={`${self}&q=high`}>high</a> / <a href={`${self}&q=low`}>low</a> /{' '}
           <a href={self}>auto</a>)
         </span>
+        <FestiveLink />
         <span>
           draw calls: <span ref={calls}>…</span>
         </span>

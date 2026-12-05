@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sfx, type Sfx } from './sfx'
 
-const NAMES: Sfx[] = ['rustle', 'rip', 'zip', 'whack', 'crack', 'whoosh', 'burst', 'chime', 'thump', 'join']
+const NAMES: Sfx[] = ['rustle', 'rip', 'zip', 'whack', 'crack', 'whoosh', 'burst', 'chime', 'thump', 'join', 'bells', 'reveal']
 
 export function SoundBoard() {
   const [muted, setMuted] = useState(sfx.muted())

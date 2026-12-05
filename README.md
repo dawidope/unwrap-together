@@ -2,6 +2,8 @@
 
 Vite + React SPA on the CDN, plus a Netlify Server backend (`netlify/server/index.ts`) that owns `/api/*` and `/ws` (WebSocket rooms, Netlify Blobs storage).
 
+Rooms live in the server's memory, so the server runs as one instance (`config.scale.max = 1`); snapshots go to Blobs as the opening moves and before a shutdown.
+
 Site: https://unwrap-together.netlify.app (site id `6a15b22e-7907-4435-be56-e9264772630b`)
 
 ## Run locally
@@ -24,7 +26,7 @@ BASE=http://localhost:5173 node scripts/smoke.mjs   # the same through the Vite 
 BASE=https://unwrap-together.netlify.app node scripts/smoke.mjs
 ```
 
-The demo endpoint is rate limited (20/h per IP); do not loop the smoke test.
+Rate limits, per IP and per hour: 20 gifts (`POST /api/gifts`) and, counted apart, 120 demo gifts (`POST /api/demo`). Every smoke run makes a demo gift; do not loop it.
 
 Server code runs un-bundled under Node type stripping in `netlify dev`: relative imports in `server/`, `shared/`, `netlify/` need `.ts` extensions and no TS parameter properties/enums (`erasableSyntaxOnly` enforces this).
 
@@ -34,12 +36,8 @@ Server code runs un-bundled under Node type stripping in `netlify dev`: relative
 - Never connect Git / continuous deployment. No `netlify init`.
 - Drafts (`netlify deploy --build`, no `--prod`) are for testing fixes.
 
-**Production deploys used: 1 (2026-12-05)**
+**Production deploys used: 1 (2026-12-05, checked against the site's deploy list)**
 
 ## Phone testing
 
 `netlify dev --live` exists in CLI 27 (`-l, --live [subdomain]`, public HTTPS tunnel). Use that for phone testing; fall back to a draft deploy (`netlify deploy --build`) if the tunnel misbehaves.
-
-## Known issue
-
-The team has SSO login enforced on all sites (`sso_login_context: all`), so the production URL returns 401 / a Netlify login redirect to anonymous visitors. This must be disabled in the Netlify team settings before the public can use the app.

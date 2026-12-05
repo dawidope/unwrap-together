@@ -164,7 +164,12 @@ function PinataLab() {
   const [round, setRound] = useState(0)
   const [last, setLast] = useState('none yet')
   const totalRef = useRef(0)
+  const hitsRef = useRef(0)
   const calls = useRef<HTMLSpanElement>(null)
+  const fps = useRef<HTMLSpanElement>(null)
+  const lastSeed = useRef<number | null>(null)
+  const [long, setLong] = useState(false)
+  const photoUrl = useLabPhoto()
   const tier = getQualityTier()
 
   useEffect(() => {
@@ -177,13 +182,27 @@ function PinataLab() {
 
   const hit = (damage: number) => {
     totalRef.current = Math.min(PINATA_HP, totalRef.current + damage)
+    hitsRef.current++
     setTotal(totalRef.current)
     const crackSeed = Math.floor(Math.random() * 0xffffffff)
     roomEvents.emit({ t: 'hit', damage, total: totalRef.current, crackSeed })
-    if (totalRef.current >= PINATA_HP) roomEvents.emit({ t: 'burst', seed: crackSeed })
+    if (totalRef.current >= PINATA_HP) burst(crackSeed)
+  }
+  const burst = (seed: number) => {
+    lastSeed.current = seed
+    setLast(`burst, seed ${seed}`)
+    roomEvents.emit({ t: 'burst', seed })
+  }
+  /** A fresh star, then the same burst again: two runs of one seed should look the same. */
+  const again = () => {
+    const seed = lastSeed.current
+    if (seed === null) return
+    reset()
+    setTimeout(() => burst(seed), 600)
   }
   const reset = () => {
     totalRef.current = 0
+    hitsRef.current = 0
     setTotal(0)
     // There is no "mend" in the protocol: a fresh star is a fresh scene.
     setRound((r) => r + 1)
@@ -197,16 +216,26 @@ function PinataLab() {
           role={role}
           look="bone-cinnabar"
           interactive={interactive}
+          // Read at mount only: "Rejoin" remounts with the damage so far, as a late joiner would.
+          initialDamage={totalRef.current}
+          initialHits={hitsRef.current}
+          giftId="lab-gift"
           onSwing={(s) => {
             setLast(`${s.hit ? 'hit' : 'miss'}, power ${s.power.toFixed(2)}`)
             if (s.hit) hit(damageFor(true, s.power))
             else roomEvents.emit({ t: 'miss' })
           }}
           onRope={(x, y) => setLast(`rope ${x.toFixed(2)}, ${y.toFixed(2)}`)}
-          onBurstDone={() => setLast('burst (Task 9 goes here)')}
+          onBurstDone={() => setLast((l) => `${l} · polaroid landed`)}
+          gift={{
+            photoUrl,
+            message: long ? LONG_MESSAGE : 'It’s the red one from the shop window. You only pretended not to look.',
+            from: 'Grandma x',
+            note: 'Look in the garage.',
+          }}
         >
           <Stats />
-          <DrawCalls out={calls} />
+          <DrawCalls out={calls} fps={fps} />
         </PinataScene>
       </div>
 
@@ -219,6 +248,12 @@ function PinataLab() {
         <button onClick={() => hit(1 + Math.floor(Math.random() * 3))}>Hit</button>
         <button onClick={() => roomEvents.emit({ t: 'miss' })}>Miss</button>
         <button onClick={reset}>Reset damage</button>
+        <button onClick={() => setRound((r) => r + 1)}>Rejoin</button>
+        <button onClick={() => burst(Math.floor(Math.random() * 0xffffffff))}>Burst</button>
+        <button onClick={again}>Same seed</button>
+        <label>
+          <input type="checkbox" checked={long} onChange={(e) => setLong(e.target.checked)} /> 280-char message
+        </label>
         <span>
           damage <b>{total}</b> / {PINATA_HP}
         </span>
@@ -237,15 +272,30 @@ function PinataLab() {
         <span>
           draw calls: <span ref={calls}>…</span>
         </span>
+        <span>
+          burst fps: <span ref={fps}>…</span>
+        </span>
       </div>
     </div>
   )
 }
 
 /** Counts the draw calls and triangles of a whole frame, every pass included. */
-function DrawCalls({ out }: { out: RefObject<HTMLSpanElement | null> }) {
+function DrawCalls({ out, fps }: { out: RefObject<HTMLSpanElement | null>; fps?: RefObject<HTMLSpanElement | null> }) {
   const gl = useThree((s) => s.gl)
   const shown = useRef(0)
+  // Frame times over the seven seconds after a burst: the average rate, the slowest frame and the most draw calls.
+  const meter = useRef({ until: 0, frames: 0, since: 0, worst: 0, calls: 0, before: 0 })
+
+  useEffect(
+    () =>
+      roomEvents.on((e) => {
+        if (e.t !== 'burst') return
+        const now = performance.now()
+        meter.current = { until: now + 7000, frames: 0, since: now, worst: 0, calls: 0, before: now }
+      }),
+    [],
+  )
 
   useEffect(() => {
     gl.info.autoReset = false
@@ -259,6 +309,20 @@ function DrawCalls({ out }: { out: RefObject<HTMLSpanElement | null> }) {
     const { calls, triangles } = gl.info.render
     const programs = gl.info.programs?.length ?? 0
     gl.info.reset()
+    const m = meter.current
+    const now = performance.now()
+    if (m.until) {
+      m.frames++
+      m.worst = Math.max(m.worst, now - m.before)
+      m.calls = Math.max(m.calls, calls)
+      m.before = now
+      if (now >= m.until) {
+        m.until = 0
+        const text = `${((m.frames * 1000) / (now - m.since)).toFixed(1)} avg, slowest frame ${m.worst.toFixed(0)} ms, ${m.calls} draw calls`
+        if (fps?.current) fps.current.textContent = text
+        ;(window as unknown as { burstFps?: string }).burstFps = text
+      }
+    }
     if (out.current && performance.now() - shown.current > 500) {
       shown.current = performance.now()
       out.current.textContent = `${calls} (${Math.round(triangles / 1000)}k triangles, ${programs} programs)`
@@ -443,4 +507,84 @@ function PolaroidStandIn({ opened }: { opened: boolean }) {
       <meshStandardMaterial color="#F7F4EE" roughness={0.6} />
     </mesh>
   )
+}
+
+const LONG_MESSAGE =
+  'It’s the red one from the shop window, the one you stood in front of for ten whole minutes in October and then told me was far too much. You only pretended not to look. I went back the next morning before you could change your mind. Wear it on the first cold day, and think of me. All my love.'
+
+/**
+ * A photo for the lab's polaroid: the demo gift's, if a server is there to
+ * give it, and a drawn one if not.
+ */
+function useLabPhoto(): string {
+  const drawn = useRef<string>(null)
+  if (drawn.current === null) drawn.current = drawPhoto()
+  const [url, setUrl] = useState(drawn.current)
+
+  useEffect(() => {
+    let live = true
+    const demo = '/api/photos/demo'
+    fetch(demo, { method: 'HEAD' })
+      .then((r) => {
+        if (live && r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')) setUrl(demo)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
+
+  return url
+}
+
+/** A stand-in snapshot: a red bicycle against a winter window, more or less. */
+function drawPhoto(): string {
+  const c = document.createElement('canvas')
+  c.width = c.height = 600
+  const g = c.getContext('2d')!
+  const sky = g.createLinearGradient(0, 0, 0, 600)
+  sky.addColorStop(0, '#31455e')
+  sky.addColorStop(0.55, '#c98f6a')
+  sky.addColorStop(1, '#5b3a2e')
+  g.fillStyle = sky
+  g.fillRect(0, 0, 600, 600)
+  // Lights out of focus.
+  for (let i = 0; i < 26; i++) {
+    const x = (i * 197) % 600
+    const y = 60 + ((i * 113) % 260)
+    const r = 14 + ((i * 37) % 30)
+    g.fillStyle = `hsla(${30 + ((i * 47) % 40)}, 90%, 72%, 0.28)`
+    g.beginPath()
+    g.arc(x, y, r, 0, Math.PI * 2)
+    g.fill()
+  }
+  g.fillStyle = '#3a2620'
+  g.fillRect(0, 470, 600, 130)
+  // The bicycle.
+  g.strokeStyle = '#b3261a'
+  g.lineWidth = 14
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  for (const x of [190, 420]) {
+    g.beginPath()
+    g.arc(x, 420, 86, 0, Math.PI * 2)
+    g.stroke()
+  }
+  g.beginPath()
+  g.moveTo(190, 420)
+  g.lineTo(270, 280)
+  g.lineTo(390, 280)
+  g.lineTo(420, 420)
+  g.moveTo(270, 280)
+  g.lineTo(310, 420)
+  g.lineTo(390, 280)
+  g.moveTo(190, 420)
+  g.lineTo(310, 420)
+  g.moveTo(255, 250)
+  g.lineTo(290, 250)
+  g.moveTo(385, 280)
+  g.lineTo(375, 225)
+  g.lineTo(415, 215)
+  g.stroke()
+  return c.toDataURL('image/jpeg', 0.9)
 }

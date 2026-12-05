@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { BURST_COUNTS, burstCounts, burstParticles } from './burst'
+import { createBurstSim, loadBurstSim, stepBurstSim, FIXED_STEP } from './burstSim'
+
+const counts = { shard: 90, candy: 60, confetti: 400, tissue: 60 }
+
+describe('burstParticles', () => {
+  it('same seed same particles', () => {
+    expect(burstParticles(7, counts)).toEqual(burstParticles(7, counts))
+    expect(burstParticles(7, counts)).not.toEqual(burstParticles(8, counts))
+  })
+
+  it('counts respected', () => {
+    const ps = burstParticles(7, { shard: 5, candy: 3, confetti: 11, tissue: 2 })
+    const n = (k: string) => ps.filter((p) => p.kind === k).length
+    expect(ps).toHaveLength(21)
+    expect([n('shard'), n('candy'), n('confetti'), n('tissue')]).toEqual([5, 3, 11, 2])
+    expect(burstParticles(7, { shard: 0, candy: 0, confetti: 0, tissue: 0 })).toEqual([])
+  })
+
+  it('velocities point outward', () => {
+    for (const seed of [1, 7, 12345, 0xffffffff]) {
+      for (const p of burstParticles(seed, counts)) {
+        if (p.kind !== 'shard') continue
+        const dot = p.pos[0] * p.vel[0] + p.pos[1] * p.vel[1] + p.pos[2] * p.vel[2]
+        expect(dot).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('a kind keeps its particles when the other counts change', () => {
+    const a = burstParticles(7, counts).filter((p) => p.kind === 'candy')
+    const b = burstParticles(7, { ...counts, shard: 45, confetti: 200 }).filter((p) => p.kind === 'candy')
+    expect(b).toEqual(a)
+  })
+
+  it('some shards carry the gold of the cone tips', () => {
+    const shards = burstParticles(7, counts).filter((p) => p.kind === 'shard')
+    const gold = shards.filter((p) => p.color === '#E8BC62').length
+    expect(gold).toBeGreaterThan(5)
+    expect(gold).toBeLessThan(shards.length / 2)
+  })
+
+  it('scales the counts by the tier', () => {
+    expect(burstCounts(1)).toEqual(BURST_COUNTS)
+    expect(burstCounts(0.5)).toEqual({ shard: 45, candy: 30, confetti: 200, tissue: 30 })
+  })
+})
+
+describe('burst simulation', () => {
+  const run = (seed: number, seconds: number) => {
+    const sim = createBurstSim(610)
+    loadBurstSim(sim, burstParticles(seed, counts), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.42, 0, 1])
+    for (let i = 0; i < Math.round(seconds / FIXED_STEP); i++) stepBurstSim(sim)
+    return sim
+  }
+
+  it('is the same on every device: same seed, same state after the same steps', () => {
+    expect(Array.from(run(7, 1.5).pos)).toEqual(Array.from(run(7, 1.5).pos))
+  })
+
+  it('nothing falls through the floor', () => {
+    const sim = run(7, 3)
+    for (let i = 0; i < sim.count; i++) expect(sim.pos[i * 3 + 1]).toBeGreaterThanOrEqual(0)
+  })
+
+  it('everything comes to rest', () => {
+    const sim = run(7, 14)
+    expect(sim.awake).toBe(0)
+    const before = Array.from(sim.pos)
+    stepBurstSim(sim)
+    expect(Array.from(sim.pos)).toEqual(before)
+  })
+})

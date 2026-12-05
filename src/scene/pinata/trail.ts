@@ -7,7 +7,11 @@ import {
   Mesh,
   ShaderMaterial,
   Vector2,
+  Vector3,
+  type Camera,
 } from 'three'
+
+const scratch = new Vector3()
 
 /** Most samples one trail keeps. */
 const MAX = 48
@@ -35,6 +39,7 @@ export class SwingTrail {
   private driftX = 0
   private driftY = 0
   private last = 0
+  private idle = true
   private readonly vertices = new Float32Array(MAX * 2 * 3)
   private readonly position: BufferAttribute
 
@@ -84,7 +89,9 @@ export class SwingTrail {
     this.mesh = new Mesh(geometry, material)
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 1000
-    this.mesh.visible = false
+    // Drawn from the first frame, as two triangles of no size, so its shader
+    // is compiled long before the first swipe and not during it.
+    this.mesh.geometry.setDrawRange(0, 6)
     this.mesh.name = 'pinata-swing-trail'
   }
 
@@ -131,6 +138,25 @@ export class SwingTrail {
     }
   }
 
+  /** The same, around a point in the world: `reach` is the radius of the arc there, in world units. */
+  arcAround(
+    centre: Vector3,
+    reach: number,
+    camera: Camera,
+    width: number,
+    height: number,
+    side: number,
+    hit: boolean,
+    now: number,
+    color: string,
+  ): void {
+    scratch.copy(centre).project(camera)
+    const cx = (scratch.x * 0.5 + 0.5) * width
+    const cy = (0.5 - scratch.y * 0.5) * height
+    scratch.copy(centre).setY(centre.y + reach).project(camera)
+    this.arc(cx, cy, Math.abs((0.5 - scratch.y * 0.5) * height - cy), side, hit, now, color)
+  }
+
   /** A miss: the trail carries on past the star for a moment instead of dying where it is. */
   nudge(dirX: number, dirY: number, now: number): void {
     this.driftX = dirX * 0.5
@@ -158,9 +184,15 @@ export class SwingTrail {
     while (n > 0 && ts[n - 1] > now) n--
 
     if (n < 2) {
-      this.mesh.visible = false
+      if (!this.idle) {
+        this.idle = true
+        vertices.fill(0, 0, 12)
+        this.position.needsUpdate = true
+        this.mesh.geometry.setDrawRange(0, 6)
+      }
       return
     }
+    this.idle = false
 
     if (this.driftX || this.driftY) {
       for (let i = 0; i < this.count; i++) {
@@ -194,7 +226,6 @@ export class SwingTrail {
     this.position.needsUpdate = true
     this.mesh.geometry.setDrawRange(0, (n - 1) * 6)
     this.mesh.material.uniforms.uSize.value.set(width, height)
-    this.mesh.visible = true
   }
 
   dispose(): void {

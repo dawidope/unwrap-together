@@ -1,5 +1,5 @@
 import { CanvasTexture, LinearFilter, NoColorSpace } from 'three'
-import { mulberry32 } from '../../../shared/rng'
+import { hashString, mulberry32 } from '../../../shared/rng'
 
 /**
  * Cracks live on a flat map of the star's front half: the direction from the
@@ -71,6 +71,23 @@ export function crackPaths(seed: number, damage: number): Crack {
   return { hole, branches }
 }
 
+/**
+ * The cracks a screen that joins late draws on a star that is already
+ * damaged. It never saw the hits, so it cannot show the same cracks as the
+ * others; these are made up from the gift id, the same on every rejoin.
+ * One crack per hit, as far as `damage` (1 to 3 a hit) allows.
+ */
+export function restoredCracks(giftId: string, damage: number, hits: number): { seed: number; damage: number }[] {
+  const total = Math.max(0, Math.round(damage))
+  if (total === 0) return []
+  const count = Math.min(total, Math.max(Math.ceil(total / 3), Math.round(hits)))
+  const base = hashString(giftId)
+  return Array.from({ length: count }, (_, i) => ({
+    seed: (base + i) >>> 0,
+    damage: Math.floor(total / count) + (i < total % count ? 1 : 0),
+  }))
+}
+
 /** Seconds a new crack takes to run out from the point of impact. */
 const GROW = 0.16
 
@@ -99,9 +116,11 @@ export class CrackField {
     this.draw()
   }
 
-  add(seed: number, damage: number): void {
+  /** A new crack. It runs out from the point of impact, unless it is `settled` already. */
+  add(seed: number, damage: number, settled = false): void {
     this.cracks.push(crackPaths(seed, damage))
-    this.grown = 0
+    this.grown = settled ? 1 : 0
+    if (settled) this.draw()
   }
 
   reset(): void {
@@ -200,8 +219,8 @@ export class CrackField {
       // The crack.
       ctx.strokeStyle = ctx.fillStyle = 'rgb(255, 0, 0)'
       ctx.shadowColor = 'rgb(255, 0, 0)'
-      ctx.shadowBlur = 8 * k
-      ctx.lineWidth = 1.8 * k
+      ctx.shadowBlur = 9 * k
+      ctx.lineWidth = 2 * k
       this.stroke()
     }
 
@@ -229,7 +248,13 @@ vec2 crackSample(vec3 local) {
   float onCore = 1.0 - smoothstep(uCoreRadius * 1.25, uCoreRadius * 1.6, r);
   return texture2D(uCrackMap, uv).rg * onCore;
 }
-// The crack widens as the star takes damage.
+// The tear in the fringe widens as the star takes damage,
 float crackEdge() {
-  return mix(0.5, 0.22, uDamage);
+  return mix(0.5, 0.14, uDamage);
+}
+// and so does the split in the shell that the light comes through: a hairline
+// at first, most of the tear by the time the star is about to give way.
+float crackOpen(float crack) {
+  float from = mix(0.62, 0.2, uDamage);
+  return smoothstep(from, from + 0.3, crack);
 }`

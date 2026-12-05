@@ -1,0 +1,148 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { connectRoom } from './socket'
+import { useRoom } from './store'
+import { roomEvents, type RoomEvent } from './events'
+
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = []
+  binaryType = 'blob'
+  sent: unknown[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((e: { data: unknown }) => void) | null = null
+  onclose: ((e: { code: number }) => void) | null = null
+  onerror: (() => void) | null = null
+  readyState = 0
+  constructor(public url: string) { FakeWebSocket.instances.push(this) }
+  send(d: unknown) { this.sent.push(d) }
+  close() { this.readyState = 3 }
+  open() { this.readyState = 1; this.onopen?.() }
+  serverSend(d: unknown) { this.onmessage?.({ data: typeof d === 'string' || d instanceof ArrayBuffer ? d : JSON.stringify(d) }) }
+  serverClose(code: number) { this.readyState = 3; this.onclose?.({ code }) }
+}
+
+const Impl = FakeWebSocket as unknown as typeof WebSocket
+const last = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1]
+const connect = (extra: object = {}) =>
+  connectRoom({ giftId: 'g 1', wsBase: 'ws://x', WebSocketImpl: Impl, ...extra })
+
+const state = { giftId: 'g', phase: 'lobby' }
+const welcome = { t: 'welcome', you: 'giver', state, gift: { id: 'g' } }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  FakeWebSocket.instances = []
+  useRoom.setState({ status: 'connecting', you: 'spectator', gift: undefined, room: undefined, error: undefined })
+  const store = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
+  vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+describe('connectRoom', () => {
+  it('sends hello with giver key', () => {
+    connect({ giverKey: 'k' })
+    const ws = last()
+    expect(ws.url).toBe('ws://x/ws?gift=g%201')
+    expect(ws.binaryType).toBe('arraybuffer')
+    ws.open()
+    const hello = JSON.parse(ws.sent[0] as string)
+    expect(hello.t).toBe('hello')
+    expect(hello.giverKey).toBe('k')
+    expect(typeof hello.clientId).toBe('string')
+  })
+
+  it('backoff doubles to 4s', () => {
+    connect()
+    const delays = [250, 500, 1000, 2000, 4000, 4000]
+    for (const d of delays) {
+      const n = FakeWebSocket.instances.length
+      last().serverClose(1006)
+      vi.advanceTimersByTime(d - 1)
+      expect(FakeWebSocket.instances.length).toBe(n)
+      vi.advanceTimersByTime(1)
+      expect(FakeWebSocket.instances.length).toBe(n + 1)
+    }
+  })
+
+  it('reconnects immediately on 1012', () => {
+    connect()
+    const n = FakeWebSocket.instances.length
+    last().serverClose(1012)
+    vi.advanceTimersByTime(0)
+    expect(FakeWebSocket.instances.length).toBe(n + 1)
+  })
+
+  it('4004 stops reconnecting', () => {
+    connect()
+    last().serverClose(4004)
+    vi.advanceTimersByTime(10000)
+    expect(FakeWebSocket.instances.length).toBe(1)
+    expect(useRoom.getState().status).toBe('closed')
+    expect(useRoom.getState().error).toBe('not_found')
+  })
+
+  it('binary frame becomes frame event with role', () => {
+    connect()
+    last().open()
+    const events: RoomEvent[] = []
+    roomEvents.on(e => events.push(e))
+    const buf = new Uint8Array([1, 0xff, 0xd8, 0xff]).buffer
+    last().serverSend(buf)
+    expect(events).toHaveLength(1)
+    const e = events[0] as Extract<RoomEvent, { t: 'frame' }>
+    expect(e.t).toBe('frame')
+    expect(e.role).toBe('recipient')
+    expect(e.jpeg.size).toBe(3)
+  })
+
+  it('welcome and state update the store; others go to events; backoff resets', () => {
+    connect()
+    last().serverClose(1006)
+    vi.advanceTimersByTime(250)
+    last().open()
+    last().serverSend(welcome)
+    expect(useRoom.getState()).toMatchObject({ status: 'open', you: 'giver' })
+    last().serverSend({ t: 'state', state: { ...state, phase: 'open' } })
+    expect(useRoom.getState().room?.phase).toBe('open')
+    last().serverClose(1006)
+    const n = FakeWebSocket.instances.length
+    vi.advanceTimersByTime(250)
+    expect(FakeWebSocket.instances.length).toBe(n + 1)
+  })
+
+  it('not_found message closes; bad_message goes to events', () => {
+    connect()
+    const events: RoomEvent[] = []
+    roomEvents.on(e => events.push(e))
+    last().serverSend({ t: 'error', code: 'bad_message' })
+    expect(events).toHaveLength(1)
+    expect(useRoom.getState().error).toBeUndefined()
+    last().serverSend({ t: 'error', code: 'not_found' })
+    expect(useRoom.getState()).toMatchObject({ status: 'closed', error: 'not_found' })
+  })
+
+  it('send drops while not open; close is final', () => {
+    const c = connect()
+    c.send({ t: 'react', emoji: 'x' })
+    expect(last().sent).toHaveLength(0)
+    last().open()
+    c.send({ t: 'react', emoji: 'x' })
+    expect(last().sent).toHaveLength(2)
+    c.close()
+    last().serverClose(1006)
+    vi.advanceTimersByTime(10000)
+    expect(FakeWebSocket.instances.length).toBe(1)
+    expect(document.removeEventListener).toHaveBeenCalled()
+  })
+
+  it('visibility change reconnects now while closed', () => {
+    connect()
+    const handler = (document.addEventListener as ReturnType<typeof vi.fn>).mock.calls[0][1]
+    last().serverClose(1006)
+    expect(FakeWebSocket.instances.length).toBe(1)
+    handler()
+    expect(FakeWebSocket.instances.length).toBe(2)
+    vi.advanceTimersByTime(10000)
+    expect(FakeWebSocket.instances.length).toBe(2)
+  })
+})

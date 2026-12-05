@@ -144,14 +144,14 @@ export function createBody(u: StarUniforms): Mesh {
       // Cracks: a dark tear in the shell and the light inside showing through it.
       vec2 crack = crackSample(vLocal);
       float edge = crackEdge();
-      float open = smoothstep(0.6, 0.95, crack.x);
+      float open = crackOpen(crack.x);
       float torn = smoothstep(edge - 0.2, edge + 0.1, crack.x);
       diffuseColor.rgb *= 1.0 - 0.96 * torn;
       roughnessFactor = mix(roughnessFactor, 1.0, torn);
       metalnessFactor *= 1.0 - torn;
       // The light is the colour of the lamp at the heart of the split and deeper amber at its lips.
       vec3 glow = mix(uLid * vec3(1.0, 0.45, 0.18), uLid, open * open);
-      totalEmissiveRadiance += glow * open * (0.12 + 9.0 * uLeak) + uLid * crack.y * crack.y * uLeak * 0.4;
+      totalEmissiveRadiance += glow * open * (0.15 + 10.0 * uLeak) + uLid * crack.y * crack.y * uLeak * 0.4;
       // Paper lets a little light through: the shaded side keeps its colour.
       totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * 0.1;
     }`,

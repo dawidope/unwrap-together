@@ -115,7 +115,7 @@ export function createHands(ribbon: RibbonRig, rings: Rings) {
         if (tail === mine) {
           if (s.grabbed) {
             box.worldToLocal(a3.copy(s.hand))
-            ribbon.hold(tail, a3.x, a3.y, a3.z)
+            ribbon.hold(tail, a3.x, a3.y, a3.z, s.own)
           }
           tension += s.own
           continue
@@ -130,7 +130,7 @@ export function createHands(ribbon: RibbonRig, rings: Rings) {
           b3.setFromMatrixColumn(view.camera.matrixWorld, 1).multiplyScalar(-0.866)
           a3.add(b3).multiplyScalar(THEIR_REST + their.shown * PULL_REACH).add(knot)
           box.worldToLocal(a3)
-          ribbon.hold(tail, a3.x, a3.y, a3.z)
+          ribbon.hold(tail, a3.x, a3.y, a3.z, their.shown)
           if (theirs < 0 || their.shown > s.their[theirs].shown) theirs = tail
         } else {
           ribbon.drop(tail)

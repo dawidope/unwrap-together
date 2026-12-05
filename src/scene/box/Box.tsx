@@ -112,6 +112,11 @@ function BoxOfLook(p: BoxProps) {
     return { paper, ribbon, rings, tearing: createTearing(paper), hands: createHands(ribbon, rings) }
   }, [look, mounted])
 
+  // The lab drives the box through this (development builds only).
+  if (import.meta.env.DEV) {
+    ;(window as unknown as { __box?: unknown }).__box = { parts, group: () => group.current, view: () => view.current, role: () => props.current.role, THREE: { Vector3 } }
+  }
+
   useEffect(
     () => () => {
       parts.paper.dispose()

@@ -11,42 +11,100 @@ import {
   Vector3,
 } from 'three'
 import type { Look } from '../../looks'
+import { FLOOR_Y } from '../GroundShadow'
 import { noiseGlsl, patchStandard } from '../pinata/glsl'
 import { studioAlbedo } from '../theme'
 import { BOX_YAW, HULL } from './layout'
-import { SKIN, createChain, createSim, fling, place, type Chain } from './ribbonSim'
+import {
+  boxDistance,
+  chainLength,
+  chainSpan,
+  createChain,
+  createSim,
+  feed,
+  kick,
+  place,
+  push,
+  splineRows,
+  transportFrames,
+  type BoxShape,
+  type Chain,
+} from './ribbonSim'
 
 const WIDTH = 0.15
-const HALF = HULL.w / 2 + SKIN
-/** The knot sits in the middle of the top. */
-const KNOT_Y = HULL.h + SKIN + 0.004
-const TAIL_POINTS = 26
+const HALF = HULL.w / 2
+/** The paper, as the ribbon feels it: its edges are a little round, so the band wraps them instead of creasing. */
+const SHAPE: BoxShape = { half: HALF, top: HULL.h, radius: 0.02 }
+/** How far off the paper the loose ribbon's points stay, and the least any part of its band does. */
+const SKIN = 0.014
+const SKIN_BAND = 0.011
+/** The two bands tied round the box lie closer, one over the other where they cross. */
+const WRAP_SKIN = [0.006, 0.006, 0.009, 0.009]
+/** The radius the tied bands take the edges of the box with. */
+const WRAP_RADIUS = 0.018
+/** Where the loose ribbon comes to rest on the floor, and the least height of any part of its band. */
+const FLOOR = FLOOR_Y + 0.007
+const FLOOR_BAND = FLOOR_Y + 0.003
+/** Each point of the fallen ribbon rests this much higher than the last, so it can lie across itself. */
+const FLOOR_LIFT = 0.00022
+
+/** The middle of the knot, and where the tails come out from under it. */
+const KNOT_Y = HULL.h + 0.052
+const ANCHOR_Y = HULL.h + 0.034
+/** A tail, from the knot to its end, while nobody pulls. */
 const TAIL_LENGTH = 1.2
-const LOOP_POINTS = 22
-const KNOT_POINTS = 13
-/** A loop of the bow: how far out it reaches and how high it stands. */
-const LOOP = { out: 0.36, up: 0.27, lean: 0.8 }
-/** The bow is this much smaller when both ends are pulled hard. */
+/** Ribbon a full pull draws out of a loop; a pull of 1 moves the hand as far (`PULL_REACH` in hands). */
+const PAYOUT = 0.5
+/** Ribbon each half gets when the knot gives: what was left in its loop and round the box. */
+const RELEASE_FEED = 0.8
+/**
+ * A loop of the bow: how far out it reaches and how high it stands; how far it lies back from the camera,
+ * rises away from the knot, and swings round towards the camera, so that one looks into it.
+ */
+const LOOP = { out: 0.37, up: 0.26, lean: 0.72, rise: 0.2, yaw: 0.36 }
+/** A loop is this much smaller when its end is pulled hard. */
 const TIGHTEN = 0.45
-/** Seconds after the release at which the ribbon has come to rest. */
-const REST_AFTER = 5
+/** The swallowtail cut at the end of a tail is this deep. */
+const NOTCH = 0.085
+
+/** After the release: the hands let go, the bands have slid off, the two halves fall as one, all is still. */
+const FLING_AT = 0.1
+const WRAP_GONE = 0.5
+const WELD_AT = 0.42
+const CALM_AFTER = 3
+const REST_AFTER = 6.5
 
 const Y = new Vector3(0, 1, 0)
-const t3 = new Vector3()
-const s3 = new Vector3()
-const n3 = new Vector3()
+const UP = new Float32Array([0, 1, 0])
+const edge = new Float32Array(3)
+/** A ribbon folded over an edge of the box keeps the face that fold gave it for this far past the edge. */
+const FOLD_REACH = 0.4
+const grad = new Float32Array(3)
+const a3 = new Vector3()
+const b3 = new Vector3()
+const c3 = new Vector3()
+
+const smooth = (from: number, to: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
 
 export type RibbonRig = {
   mesh: Mesh<BufferGeometry, MeshStandardMaterial>
-  /** How hard the two ends are pulled, 0..1: the bow tightens with it. */
+  /** The two tails as the simulation has them (0: left, 1: right), for the lab to look at. */
+  readonly chains: readonly Chain[]
+  /** How hard the two ends are pulled, 0..1: the knot tightens with it. */
   tension: number
   readonly released: boolean
-  /** Pulls the end of a tail (0: left, the giver's; 1: right, the recipient's) towards a point in the box's space. */
-  hold(tail: number, x: number, y: number, z: number): void
+  /**
+   * Pulls the end of a tail (0: left, the giver's; 1: right, the recipient's) towards a point in the box's space.
+   * `pull` is how hard, 0..1: that much ribbon is drawn out of the bow.
+   */
+  hold(tail: number, x: number, y: number, z: number, pull?: number): void
   drop(tail: number): void
   /** Where the end of a tail is, in the box's space. */
   end(tail: number, out: Vector3): Vector3
-  /** The knot gives: the bow unravels and the ribbon falls off the box. */
+  /** The knot gives: the bow unravels and the ribbon slides off the box and falls, in one piece. */
   release(): void
   update(dt: number): void
   dispose(): void
@@ -97,71 +155,109 @@ function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolea
 }
 
 /**
- * The ribbon: two bands tied round the box, a bow of two loops on top, and
- * two loose tails. One mesh; its points are moved on the CPU every frame.
- * On the low tier the satin is a plain glossy material, without the sheen layer.
+ * The ribbon: two bands tied round the box, a bow of two loops and a knot on
+ * top, and two loose tails. One mesh, one flat band throughout; its points
+ * are moved on the CPU every frame, in buffers made once.
+ *
+ * The tails are chains (`ribbonSim`) that hang from the knot, lie on the box
+ * and follow the hands. A smooth curve is drawn through each and the band is
+ * swept along it with a frame that does not twist, turned flat where it
+ * touches paper or floor. Pulling an end draws ribbon out of its loop. When
+ * the knot gives, the loops are pulled through, the bands slide up the box
+ * and off, and the two tails fall as one long ribbon.
+ *
+ * On the low tier the chains are coarser, the band has fewer rows, and the
+ * satin is a plain glossy material without the sheen layer.
  */
 export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = false): RibbonRig {
+  const detail = low ? { seg: 0.075, sub: 2, loop: 15, knot: 9, arc: 4 } : { seg: 0.05, sub: 3, loop: 27, knot: 13, arc: 6 }
+
   // The width of the bow runs across the screen; "front" is towards the camera.
   const right = new Vector3(1, 0, 0).applyAxisAngle(Y, -BOX_YAW)
   const front = new Vector3(0, 0, 1).applyAxisAngle(Y, -BOX_YAW)
 
-  // The four arms of the bands: from the knot to an edge of the top, then down the side to the floor.
-  const arms: Chain[] = []
-  const armOut: Vector3[] = []
-  for (const [ax, az, lift] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0.003], [0, -1, 0.003]] as const) {
-    const points: number[] = []
-    for (let j = 0; j <= 9; j++) points.push((ax * HALF * j) / 9, KNOT_Y + lift, (az * HALF * j) / 9)
-    for (let j = 1; j <= 15; j++) points.push(ax * (HALF + lift), Math.max(0.005, HULL.h * (1 - j / 15)), az * (HALF + lift))
-    const arm = createChain(points, [-az, 0, ax])
-    arm.asleep = true
-    arm.pinEnd = true
-    arms.push(arm)
-    armOut.push(new Vector3(ax, 0, az))
-  }
-
   // The tails start out straight from the knot and are left to settle over the edge.
+  const cap = Math.ceil((TAIL_LENGTH + PAYOUT + RELEASE_FEED) / detail.seg) + 4
   const tails: Chain[] = []
   // They fall over the two sides that face the camera, between the bands and the front corner.
   for (const [dx, dz] of [[-0.92, 0.38], [-0.38, 0.92]]) {
-    const dir = new Vector3(dx, 0, dz).normalize()
+    const l = Math.hypot(dx, dz)
+    const count = Math.round(TAIL_LENGTH / detail.seg) + 1
     const points: number[] = []
-    for (let j = 0; j < TAIL_POINTS; j++) {
-      const d = (TAIL_LENGTH * j) / (TAIL_POINTS - 1)
-      points.push(dir.x * d, KNOT_Y + 0.012 + d * 0.02, dir.z * d)
+    for (let j = 0; j < count; j++) {
+      const d = TAIL_LENGTH * (1 - j / (count - 1))
+      points.push((dx / l) * d, ANCHOR_Y + d * 0.02, (dz / l) * d)
     }
-    s3.crossVectors(Y, dir)
-    tails.push(createChain(points, [s3.x, s3.y, s3.z]))
+    const tail = createChain(points, cap, detail.seg)
+    tail.pinEnd = true
+    tails.push(tail)
   }
-  const simulate = createSim([...tails, ...arms])
-  for (let i = 0; i < 240; i++) simulate(1 / 120)
+  // The fallen ribbon climbs a hair from one end to the other.
+  tails[0].lift = FLOOR_LIFT
+  tails[1].base = 2 * cap * FLOOR_LIFT
+  tails[1].lift = -FLOOR_LIFT
+  const world = { box: SHAPE, skin: SKIN, floor: FLOOR, rough: 1 }
+  const sim = createSim(tails, world)
+  for (const tail of tails) tail.keep = 0.93
+  for (let i = 0; i < 150; i++) sim.step(1 / 60)
+  for (const tail of tails) {
+    tail.keep = 0.985
+    tail.prev.set(tail.p)
+  }
+  // How the tails are draped: a tail that has been pulled about and let go finds its way back to this.
+  const draped = tails.map((tail) => ({ n: tail.n, p: tail.p.slice(0, tail.n * 3) }))
 
-  const loops = [0, 1].map(() => ({ p: new Float32Array(LOOP_POINTS * 3), side: new Float32Array(LOOP_POINTS * 3) }))
-  const knot = { p: new Float32Array(KNOT_POINTS * 3), side: new Float32Array(KNOT_POINTS * 3) }
+  // The four arms of the bands: from the knot to an edge of the top, round it, and down the side to the floor.
+  const arms = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([ax, az], i) => {
+    const skin = WRAP_SKIN[i]
+    const flat = HALF + skin - WRAP_RADIUS
+    const turn = (WRAP_RADIUS * Math.PI) / 2
+    const length = flat + turn + HULL.h + skin - WRAP_RADIUS
+    const stops = [0, flat]
+    for (let j = 1; j <= detail.arc; j++) stops.push(flat + (turn * j) / detail.arc)
+    stops.push(length)
+    return { ax, az, skin, flat, turn, length, stops, row: 0 }
+  })
 
-  // One strip of two vertices per point, for every piece.
-  const pieces = [
-    ...arms.map((c) => ({ n: c.n, p: c.p, side: c.side, width: WIDTH, tail: false })),
-    ...tails.map((c) => ({ n: c.n, p: c.p, side: c.side, width: WIDTH * 0.92, tail: true })),
-    ...loops.map((l) => ({ n: LOOP_POINTS, p: l.p, side: l.side, width: WIDTH * 0.95, tail: false })),
-    { n: KNOT_POINTS, p: knot.p, side: knot.side, width: WIDTH * 0.62, tail: false },
-  ]
-  const count = pieces.reduce((sum, piece) => sum + piece.n, 0)
-  const position = new Float32Array(count * 6)
-  const normal = new Float32Array(count * 6)
-  const uv = new Float32Array(count * 4)
+  // Rows of two vertices, piece after piece; the cut at the end of each tail has one more vertex.
+  const tailRows = (cap - 1) * detail.sub + 1
+  let rowCount = 0
+  for (const arm of arms) {
+    arm.row = rowCount
+    rowCount += arm.stops.length
+  }
+  const tailRow = [rowCount, rowCount + tailRows]
+  rowCount += tailRows * 2
+  const loopRow = [rowCount, rowCount + detail.loop]
+  rowCount += detail.loop * 2
+  const knotRow = rowCount
+  rowCount += detail.knot
+  const notchVertex = rowCount * 2
+  const notchRows = Math.max(1, Math.round(NOTCH / (detail.seg / detail.sub)))
+
+  const position = new Float32Array((rowCount * 2 + 2) * 3)
+  const normal = new Float32Array((rowCount * 2 + 2) * 3)
+  const uv = new Float32Array((rowCount * 2 + 2) * 2)
   const index: number[] = []
-  let at = 0
-  for (const piece of pieces) {
-    for (let i = 0; i < piece.n; i++) {
-      const v = at + i
-      // Along the ribbon, tails count the distance to their loose end; the rest is far from any end.
-      const along = piece.tail ? (TAIL_LENGTH * (piece.n - 1 - i)) / (piece.n - 1) : 10
-      uv.set([0, along, 1, along], v * 4)
-      if (i < piece.n - 1) index.push(v * 2, v * 2 + 1, v * 2 + 2, v * 2 + 1, v * 2 + 3, v * 2 + 2)
+  const strip = (first: number, rows: number, cut = -1) => {
+    for (let r = 0; r < rows; r++) {
+      const v = (first + r) * 2
+      uv.set([0, r, 1, r], v * 2)
+      if (r === rows - 1) break
+      // The swallowtail: the first rows of a tail meet in the middle instead of running straight across.
+      if (r < notchRows && cut >= 0) index.push(v, cut, v + 2, v + 1, v + 3, cut)
+      else index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
     }
-    at += piece.n
   }
+  for (const arm of arms) strip(arm.row, arm.stops.length)
+  for (let i = 0; i < 2; i++) {
+    strip(tailRow[i], tailRows, notchVertex + i)
+    strip(loopRow[i], detail.loop)
+    uv.set([0.5, notchRows], (notchVertex + i) * 2)
+  }
+  strip(knotRow, detail.knot)
+  for (let i = 1; i < normal.length; i += 3) normal[i] = 1
+
   const geometry = new BufferGeometry()
   const aPosition = new BufferAttribute(position, 3).setUsage(DynamicDrawUsage)
   const aNormal = new BufferAttribute(normal, 3).setUsage(DynamicDrawUsage)
@@ -171,6 +267,10 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
   geometry.setIndex(index)
 
   const material = ribbonMaterial(look, low)
+  // Where the band lies on the paper or the floor it is drawn in front of it, whatever the depth buffer can tell apart.
+  material.polygonOffset = true
+  material.polygonOffsetFactor = -1
+  material.polygonOffsetUnits = -2
   patchStandard(material, {
     key: low ? 'box-ribbon-low' : 'box-ribbon',
     uniforms: { uWeave: { value: look.ribbonFinish === 'grosgrain' ? 1 : look.ribbonFinish === 'lame' ? 0.35 : 0 } },
@@ -180,8 +280,6 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     fragment: /* glsl */ `
     {
       float across = 1.0 - abs(vRib.x * 2.0 - 1.0);
-      // The swallowtail cut at the end of a tail.
-      if (vRib.y < 0.085 * across) discard;
       // The band is slightly crowned, which draws the light into a streak along it.
       // Woven cloth (grosgrain, lamé) shows its threads; satin is smooth.
       float thread = uWeave * sin(vRib.x * 190.0);
@@ -195,84 +293,307 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
 
   const state = {
     tension: 0,
-    loop: 1,
-    loopSpeed: 0,
+    /** How much of each loop is left, and how fast it is going (after the release). */
+    loop: [1, 1],
+    loopSpeed: [0, 0],
     knot: 1,
     /** Seconds since the release; -1 while tied. */
     since: -1,
-    undone: false,
+    flung: false,
+    welded: false,
+    wrapsDone: false,
+    still: false,
     held: [false, false],
+    homing: [false, false],
+    /** 0..1 over the first moments of a hold: the end goes to the hand, it does not jump there. */
+    grip: [0, 0],
+    pull: [0, 0],
+    drawn: [0, 0],
+    fed: [0, 0],
     target: [new Vector3(), new Vector3()],
+    /** The face of the band where the two halves meet, once they are one ribbon. */
+    face: new Vector3(0, 1, 0),
+  }
+
+  /** Writes a row: the band's middle, the unit direction across it, and half its width. */
+  const put = (row: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, half: number) => {
+    const o = row * 6
+    position[o] = x - sx * half
+    position[o + 1] = y - sy * half
+    position[o + 2] = z - sz * half
+    position[o + 3] = x + sx * half
+    position[o + 4] = y + sy * half
+    position[o + 5] = z + sz * half
+  }
+
+  /** The normals of a piece, from the band as it lies: across it, then along it. */
+  const shade = (first: number, rows: number) => {
+    for (let r = 0; r < rows; r++) {
+      const o = (first + r) * 6
+      const before = (first + Math.max(0, r - 1)) * 6
+      const after = (first + Math.min(rows - 1, r + 1)) * 6
+      const ax = position[o + 3] - position[o]
+      const ay = position[o + 4] - position[o + 1]
+      const az = position[o + 5] - position[o + 2]
+      for (let side = 0; side < 6; side += 3) {
+        const lx = position[after + side] - position[before + side]
+        const ly = position[after + side + 1] - position[before + side + 1]
+        const lz = position[after + side + 2] - position[before + side + 2]
+        const nx = ay * lz - az * ly
+        const ny = az * lx - ax * lz
+        const nz = ax * ly - ay * lx
+        const l = Math.hypot(nx, ny, nz)
+        if (l > 1e-9) {
+          normal[o + side] = nx / l
+          normal[o + side + 1] = ny / l
+          normal[o + side + 2] = nz / l
+        } else if (r > 0) {
+          // Keep the last good normal where the band has no length or no width.
+          normal[o + side] = normal[o + side - 6]
+          normal[o + side + 1] = normal[o + side - 5]
+          normal[o + side + 2] = normal[o + side - 4]
+        }
+      }
+    }
+  }
+
+  /** An arm of the bands, as much of it as is still on the box: `left` of its length, measured from the knot. */
+  const buildArm = (i: number, left: number) => {
+    const { ax, az, skin, flat, turn, length, stops, row } = arms[i]
+    const top = HULL.h + skin
+    for (let j = 0; j < stops.length; j++) {
+      const s = Math.min(stops[j], left * length)
+      let out = s
+      let y = top
+      if (s > flat + turn) {
+        out = flat + WRAP_RADIUS
+        y = top - WRAP_RADIUS - (s - flat - turn)
+      } else if (s > flat) {
+        const a = (s - flat) / WRAP_RADIUS
+        out = flat + WRAP_RADIUS * Math.sin(a)
+        y = top - WRAP_RADIUS * (1 - Math.cos(a))
+      }
+      put(row + j, ax * out, y, az * out, -az, 0, ax, WIDTH / 2)
+    }
+    shade(row, stops.length)
   }
 
   const buildBow = () => {
+    const { lean, yaw, rise } = LOOP
     for (let side = 0; side < 2; side++) {
       const out = side === 0 ? -1 : 1
-      const q = state.loop
-      const lean = LOOP.lean
-      for (let i = 0; i < LOOP_POINTS; i++) {
-        const t = i / (LOOP_POINTS - 1)
-        const x = q * LOOP.out * Math.sin(Math.PI * t) * out
-        const y = q * LOOP.up * (0.42 * Math.sin(2 * Math.PI * t) + 0.58 * Math.sin(Math.PI * t))
-        const up = y * Math.cos(lean)
-        const back = -y * Math.sin(lean)
-        loops[side].p[i * 3] = right.x * x + front.x * back
-        loops[side].p[i * 3 + 1] = KNOT_Y + 0.03 + up
-        loops[side].p[i * 3 + 2] = right.z * x + front.z * back
-        // Across the band: square to the plane of the loop.
-        loops[side].side[i * 3] = front.x * Math.cos(lean)
-        loops[side].side[i * 3 + 1] = Math.sin(lean)
-        loops[side].side[i * 3 + 2] = front.z * Math.cos(lean)
+      const q = state.loop[side]
+      // The loop lies in a plane that leans back from the camera, rises away from the knot and opens towards the camera.
+      a3.copy(right).multiplyScalar(out * Math.cos(rise) * Math.cos(yaw)).addScaledVector(front, Math.cos(rise) * Math.sin(yaw)).addScaledVector(Y, Math.sin(rise))
+      b3.copy(Y).multiplyScalar(Math.cos(lean)).addScaledVector(front, -Math.sin(lean))
+      b3.addScaledVector(a3, -b3.dot(a3)).normalize()
+      c3.crossVectors(a3, b3).multiplyScalar(out)
+      // A pulled loop is drawn flat as well as short.
+      const reach = LOOP.out * q
+      const stand = LOOP.up * q * (0.55 + 0.45 * q)
+      for (let i = 0; i < detail.loop; i++) {
+        const t = i / (detail.loop - 1)
+        const x = reach * Math.sin(Math.PI * t)
+        // Out along the top, back along the bottom.
+        const y = stand * (0.42 * Math.sin(2 * Math.PI * t) + 0.58 * Math.sin(Math.PI * t))
+        // Gathered where it goes into the knot, and opening a little towards the camera at its far end.
+        const open = 0.22 * Math.sin(Math.PI * t) * Math.sin(Math.PI * t)
+        const co = Math.cos(open)
+        const si = Math.sin(open) * out
+        const gather = 0.5 + 0.5 * smooth(0, 0.3, Math.sin(Math.PI * t)) * (0.35 + 0.65 * Math.min(1, q * 2.5))
+        put(
+          loopRow[side] + i,
+          a3.x * x + b3.x * y,
+          KNOT_Y + a3.y * x + b3.y * y,
+          a3.z * x + b3.z * y,
+          c3.x * co + a3.x * si,
+          c3.y * co + a3.y * si,
+          c3.z * co + a3.z * si,
+          (WIDTH / 2) * 0.96 * gather * Math.min(1, q * 5),
+        )
+      }
+      shade(loopRow[side], detail.loop)
+    }
+    // The knot: a turn of the band round the middle of the bow. It tightens under a pull.
+    const k = state.knot * (1 - 0.14 * state.tension)
+    for (let i = 0; i < detail.knot; i++) {
+      const a = (i / (detail.knot - 1)) * Math.PI * 2
+      const f = Math.sin(a) * 0.066 * k
+      put(knotRow + i, front.x * f, KNOT_Y - 0.004 + Math.cos(a) * 0.046 * k, front.z * f, right.x, 0, right.z, 0.047 * Math.min(1, state.knot))
+    }
+    shade(knotRow, detail.knot)
+  }
+
+  // Scratch for one tail: the rows of its curve and the untwisted normal at each.
+  const centre = new Float32Array(tailRows * 3)
+  const frame = new Float32Array(tailRows * 3)
+
+  /** Keeps a vertex of the band off the paper and off the floor. */
+  const clear = (o: number) => {
+    const d = boxDistance(SHAPE, position[o], position[o + 1], position[o + 2], grad) - SKIN_BAND
+    if (d < 0) {
+      position[o] -= grad[0] * d
+      position[o + 1] -= grad[1] * d
+      position[o + 2] -= grad[2] * d
+    }
+    if (position[o + 1] < FLOOR_BAND) position[o + 1] = FLOOR_BAND
+  }
+
+  const buildTail = (i: number) => {
+    const c = tails[i]
+    const other = tails[1 - i]
+    const rows = splineRows(c.p, c.n, detail.sub, centre, state.welded ? other.p : undefined, (other.n - 2) * 3)
+    const { face } = state
+    transportFrames(centre, rows, face.x, face.y, face.z, frame, true)
+
+    const first = tailRow[i]
+    // Under the knot the tail is gathered; once the knot is gone it is as wide as anywhere.
+    const gathered = 0.5 + 0.5 * (1 - Math.min(1, state.knot))
+    let twist = 0
+    /** How much further the last fold over an edge of the box still tells the ribbon which way to face. */
+    let folded = 0
+    let tx = 0
+    let ty = 0
+    let tz = 1
+    for (let r = rows - 1; r >= 0; r--) {
+      const k = r * 3
+      const before = Math.max(0, r - 1) * 3
+      const after = Math.min(rows - 1, r + 1) * 3
+      const dx = centre[after] - centre[before]
+      const dy = centre[after + 1] - centre[before + 1]
+      const dz = centre[after + 2] - centre[before + 2]
+      const dl = Math.hypot(dx, dy, dz)
+      if (dl > 1e-9) {
+        tx = dx / dl
+        ty = dy / dl
+        tz = dz / dl
+      }
+      const x = centre[k]
+      const y = centre[k + 1]
+      const z = centre[k + 2]
+      let nx = frame[k]
+      let ny = frame[k + 1]
+      let nz = frame[k + 2]
+      if (state.welded && r === rows - 1) {
+        // The joint: both halves take the run of the ribbon through it, so their last rows are the same row.
+        const mine = (c.n - 2) * 3
+        const theirs = (other.n - 2) * 3
+        tx = other.p[theirs] - c.p[mine]
+        ty = other.p[theirs + 1] - c.p[mine + 1]
+        tz = other.p[theirs + 2] - c.p[mine + 2]
+        const tl = Math.hypot(tx, ty, tz) || 1
+        tx /= tl
+        ty /= tl
+        tz /= tl
+        const along = face.x * tx + face.y * ty + face.z * tz
+        nx = face.x - along * tx
+        ny = face.y - along * ty
+        nz = face.z - along * tz
+        const nl = Math.hypot(nx, ny, nz) || 1
+        nx /= nl
+        ny /= nl
+        nz /= nl
+      }
+      const bx = ty * nz - tz * ny
+      const by = tz * nx - tx * nz
+      const bz = tx * ny - ty * nx
+
+      // The frame is turned about the ribbon's run, a little more with every row, towards the face the ribbon
+      // must show, and keeps that turn where nothing says otherwise:
+      //  - on the paper or the floor it lies flat, either face up;
+      //  - over an edge of the box it is folded along that edge, like any flat strip: on both sides of the
+      //    fold its face is square to the edge as well as to its run. That still holds for the stretch it
+      //    hangs free past the edge, on its way to a hand.
+      const d = boxDistance(SHAPE, x, y, z, grad)
+      const g0 = Math.abs(grad[0])
+      const g1 = Math.abs(grad[1])
+      const g2 = Math.abs(grad[2])
+      const least = Math.min(g0, g1, g2)
+      if (d < 0.06 && least < 0.02 && g0 + g1 + g2 - least > 1.2) {
+        // Nearest an edge, and well round it: that edge is the fold.
+        edge[0] = g0 === least ? 1 : 0
+        edge[1] = g0 !== least && g1 === least ? 1 : 0
+        edge[2] = g0 !== least && g1 !== least ? 1 : 0
+        folded = FOLD_REACH
+      }
+      const onBox = 1 - smooth(0.019, 0.034, d)
+      const onFloor = 1 - smooth(0.012, 0.05, y - FLOOR)
+      const touch = Math.max(onBox, onFloor)
+      let ux = 0
+      let uy = 0
+      let uz = 0
+      let weight = 0
+      if (folded === FOLD_REACH || (folded > 0 && touch < 0.5)) {
+        ux = edge[1] * tz - edge[2] * ty
+        uy = edge[2] * tx - edge[0] * tz
+        uz = edge[0] * ty - edge[1] * tx
+        weight = 1.6 * smooth(0, 0.12, folded)
+      } else if (touch > 0) {
+        const g = onBox >= onFloor ? grad : UP
+        const along = g[0] * tx + g[1] * ty + g[2] * tz
+        ux = g[0] - along * tx
+        uy = g[1] - along * ty
+        uz = g[2] - along * tz
+        weight = touch
+      }
+      folded -= detail.seg / detail.sub
+      if (weight > 0 && ux * ux + uy * uy + uz * uz > 0.09) {
+        let turn = Math.atan2(ux * bx + uy * by + uz * bz, ux * nx + uy * ny + uz * nz) - twist
+        turn -= Math.PI * Math.round(turn / Math.PI)
+        twist += turn * Math.min(1, weight * (low ? 0.5 : 0.36))
+      }
+      const co = Math.cos(twist)
+      const si = Math.sin(twist)
+      // Across the band: its run crossed with its (turned) face.
+      const sx = bx * co - nx * si
+      const sy = by * co - ny * si
+      const sz = bz * co - nz * si
+
+      const fromKnot = ((rows - 1 - r) * detail.seg) / detail.sub
+      const width = gathered + (1 - gathered) * smooth(0, 0.16, fromKnot)
+      put(first + r, x, y, z, sx, sy, sz, (WIDTH / 2) * 0.94 * width)
+      const o = (first + r) * 6
+      clear(o)
+      clear(o + 3)
+
+      if (i === 1 && state.welded && r === rows - 1 - detail.sub) {
+        // The joint takes after the ribbon next to it, so it too comes to lie flat. (The second half is built last:
+        // both have used the same face this frame.)
+        const fx = nx * co + bx * si
+        const fy = ny * co + by * si
+        const fz = nz * co + bz * si
+        const same = fx * face.x + fy * face.y + fz * face.z < 0 ? -0.2 : 0.2
+        face.set(face.x + fx * same, face.y + fy * same, face.z + fz * same).normalize()
       }
     }
-    const r = 0.052 * state.knot
-    for (let i = 0; i < KNOT_POINTS; i++) {
-      const a = (i / (KNOT_POINTS - 1)) * Math.PI * 2
-      knot.p[i * 3] = front.x * Math.sin(a) * r * 1.25
-      knot.p[i * 3 + 1] = KNOT_Y + 0.045 + Math.cos(a) * r * 0.8
-      knot.p[i * 3 + 2] = front.z * Math.sin(a) * r * 1.25
-      knot.side[i * 3] = right.x * state.knot
-      knot.side[i * 3 + 1] = 0
-      knot.side[i * 3 + 2] = right.z * state.knot
+    // Rows the chain has not grown into yet wait at the knot.
+    const e = (first + rows - 1) * 6
+    for (let r = rows; r < tailRows; r++) position.copyWithin((first + r) * 6, e, e + 6)
+    shade(first, rows)
+
+    // The point of the cut.
+    const cut = (first + notchRows) * 6
+    const v = (notchVertex + i) * 3
+    for (let k = 0; k < 3; k++) {
+      position[v + k] = (position[cut + k] + position[cut + 3 + k]) / 2
+      normal[v + k] = normal[cut + k]
     }
   }
 
-  const buildMesh = () => {
-    let v = 0
-    for (const piece of pieces) {
-      const { n, p, side } = piece
-      const half = piece.width / 2
-      for (let i = 0; i < n; i++) {
-        const a = Math.max(0, i - 1) * 3
-        const b = Math.min(n - 1, i + 1) * 3
-        t3.set(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2])
-        s3.set(side[i * 3], side[i * 3 + 1], side[i * 3 + 2])
-        // Keep the last good normal where the ribbon runs along its own width.
-        if (t3.lengthSq() > 1e-10 && n3.crossVectors(s3, t3).lengthSq() > 1e-10) n3.normalize()
-        else n3.set(normal[v * 6 - 6] || 0, normal[v * 6 - 5] || 1, normal[v * 6 - 4] || 0)
-        const k = i * 3
-        const o = v * 6
-        position[o] = p[k] - s3.x * half
-        position[o + 1] = p[k + 1] - s3.y * half
-        position[o + 2] = p[k + 2] - s3.z * half
-        position[o + 3] = p[k] + s3.x * half
-        position[o + 4] = p[k + 1] + s3.y * half
-        position[o + 5] = p[k + 2] + s3.z * half
-        normal[o] = normal[o + 3] = n3.x
-        normal[o + 1] = normal[o + 4] = n3.y
-        normal[o + 2] = normal[o + 5] = n3.z
-        v++
-      }
-    }
+  const build = () => {
+    buildBow()
+    buildTail(0)
+    buildTail(1)
     aPosition.needsUpdate = true
     aNormal.needsUpdate = true
   }
 
-  buildBow()
-  buildMesh()
+  for (let i = 0; i < 4; i++) buildArm(i, 1)
+  build()
 
   return {
     mesh,
+    chains: tails,
     get tension() {
       return state.tension
     },
@@ -282,81 +603,164 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     get released() {
       return state.since >= 0
     },
-    hold(tail, x, y, z) {
+    hold(tail, x, y, z, pull = 0) {
+      if (state.since >= 0) return
       state.held[tail] = true
+      state.pull[tail] = pull
       state.target[tail].set(x, y, z)
     },
     drop(tail) {
+      if (state.since >= 0) return
       state.held[tail] = false
+      state.pull[tail] = 0
     },
     end(tail, out) {
-      const c = tails[tail]
-      return out.fromArray(c.p, (c.n - 1) * 3)
+      return out.fromArray(tails[tail].p, 0)
     },
     release() {
       if (state.since < 0) state.since = 0
     },
     update(dt) {
-      if (state.since > REST_AFTER) return
+      // Nothing to do once it lies still, or for a box that was opened before this screen saw it.
+      if (state.still || !mesh.visible) return
+      const tied = state.since < 0
 
-      if (state.since < 0) {
-        // Pulling the ends draws ribbon out of the loops.
-        const want = 1 - TIGHTEN * state.tension
-        state.loop += (want - state.loop) * (1 - Math.exp(-dt * 14))
+      if (tied) {
+        for (let i = 0; i < 2; i++) {
+          const tail = tails[i]
+          const anchor = (tail.n - 1) * 3
+          tail.pinStart = state.held[i]
+          // The paper holds a tail where it is draped, but not one that is pulled, or one on its way back.
+          let astray = 0
+          if (!state.held[i]) {
+            const home = draped[i]
+            const count = Math.min(home.n, tail.n - 1)
+            for (let j = 0; j < count * 3; j++) astray = Math.max(astray, Math.abs(home.p[j] - tail.p[j]))
+            state.homing[i] = astray > (state.homing[i] ? 0.012 : 0.04)
+            if (state.homing[i]) {
+              for (let j = 0; j < count; j++) {
+                const k = j * 3
+                const hx = home.p[k] - tail.p[k]
+                const hy = home.p[k + 1] - tail.p[k + 1]
+                const hz = home.p[k + 2] - tail.p[k + 2]
+                // A gentle draw, however far it has to go.
+                const gain = Math.min(16, 5 / (Math.hypot(hx, hy, hz) || 1))
+                push(tail, j, hx * gain, hy * gain, hz * gain, dt)
+              }
+            }
+          } else state.homing[i] = false
+          tail.grip = state.held[i] || state.homing[i] ? 0 : 1
+          let least = 0
+          if (state.held[i]) {
+            state.grip[i] = Math.min(1, state.grip[i] + dt / 0.35)
+            const ease = 1 - Math.exp(-dt * (4 + 24 * state.grip[i] * state.grip[i]))
+            const goal = state.target[i]
+            const x = tail.p[0] + (goal.x - tail.p[0]) * ease
+            const y = tail.p[1] + (goal.y - tail.p[1]) * ease
+            const z = tail.p[2] + (goal.z - tail.p[2]) * ease
+            place(tail, 0, x, y, z)
+            // A taut ribbon is as long as the way to the hand.
+            least = Math.hypot(x - tail.p[anchor], y - tail.p[anchor + 1], z - tail.p[anchor + 2]) * 1.03
+          } else state.grip[i] = 0
+
+          // Pulling an end draws ribbon out of the bow: the tail gets longer and its loop smaller.
+          state.drawn[i] += (state.pull[i] - state.drawn[i]) * (1 - Math.exp(-dt * 14))
+          const length = chainLength(tail)
+          const want = Math.max(TAIL_LENGTH + PAYOUT * state.drawn[i], least)
+          // The way to the hand may lead round the box, which is further than straight there. A held ribbon
+          // never stretches: what it is drawn out beyond its length, it gets.
+          const short = state.held[i] ? Math.max(0, chainSpan(tail) - length * 1.01) : 0
+          feed(tail, Math.min(4 * dt, Math.max(-1.4 * dt, want - length)) + short)
+          // (The left tail is tied to the right loop, as in any bow.)
+          state.loop[1 - i] = 1 - TIGHTEN * state.drawn[i]
+        }
       } else {
-        state.since += dt
+        const t = (state.since += dt)
+
         // The loops are pulled through the knot: a spring, cut off when they are gone.
         for (let i = 0; i < 2; i++) {
-          state.loopSpeed += (170 * (0 - state.loop) - 13 * state.loopSpeed) * (dt / 2)
-          state.loop = Math.max(0, state.loop + state.loopSpeed * (dt / 2))
+          for (let half = 0; half < 2; half++) {
+            state.loopSpeed[i] += (70 * (0 - state.loop[i]) - 6 * state.loopSpeed[i]) * (dt / 2)
+            state.loop[i] = Math.max(0, state.loop[i] + state.loopSpeed[i] * (dt / 2))
+          }
         }
-        state.knot = Math.max(0, 1 - state.since / 0.16)
+        // The knot slackens, then there is none.
+        state.knot = t < 0.1 ? 1 + (0.3 * t) / 0.1 : Math.max(0, 1.3 * (1 - (t - 0.1) / 0.24))
 
-        if (!state.undone && state.since > 0.1) {
-          state.undone = true
-          // The bands spring off the top and fall away to all four sides.
-          arms.forEach((arm, i) => {
-            arm.asleep = false
-            arm.pinStart = false
-            const out = armOut[i]
-            fling(arm, out.x * 2.3, 1.5, out.z * 2.3, (t) => 1.15 - t)
-          })
-          // The tails go with the hands that pulled them.
-          tails.forEach((tail) => {
+        // What was in the loops and round the box runs out through the knot into the two halves.
+        // It comes as fast as the tail takes it: a tail that is slack at the knot gets none.
+        if (!state.welded) {
+          for (let i = 0; i < 2; i++) {
+            const tail = tails[i]
+            const last = tail.n - 1
+            const near = Math.max(0, last - 5)
+            let rope = 0
+            for (let j = near; j < last; j++) rope += tail.rest[j]
+            const drawn = Math.hypot(
+              tail.p[last * 3] - tail.p[near * 3],
+              tail.p[last * 3 + 1] - tail.p[near * 3 + 1],
+              tail.p[last * 3 + 2] - tail.p[near * 3 + 2],
+            )
+            const more = Math.min(RELEASE_FEED - state.fed[i], 5 * dt * smooth(0.9, 0.98, drawn / rope))
+            if (more > 0) {
+              feed(tail, more)
+              state.fed[i] += more
+            }
+          }
+        }
+
+        // The bands slide up the sides, over the edges and into the knot, the back ones a moment later.
+        if (!state.wrapsDone) {
+          for (let i = 0; i < 4; i++) {
+            const u = Math.min(1, Math.max(0, (t - (i % 2) * 0.05) / (WRAP_GONE - 0.08)))
+            buildArm(i, 1 - u * u * (3 - 2 * u))
+          }
+          state.wrapsDone = t > WRAP_GONE
+        }
+
+        if (!state.flung && t >= FLING_AT) {
+          state.flung = true
+          // Satin on paper: once it runs, nothing holds it. And loose, it shows its body: it falls in curves, not in folds.
+          world.rough = 0.05
+          for (const tail of tails) {
+            tail.grip = 0
+            tail.body = 0.3
+            tail.curl = 0.8
+            // A ribbon in the air is slowed by it: it floats down, it does not drop.
+            tail.keep = 0.968
+          }
+          // The ends go with the hands that pulled them, or just jump if nobody did.
+          tails.forEach((tail, i) => {
+            const anchor = (tail.n - 1) * 3
+            a3.set(tail.p[0] - tail.p[anchor], 0, tail.p[2] - tail.p[anchor + 2]).normalize()
+            const hard = state.held[i] ? 1 : 0.45
             tail.pinStart = false
-            const k = (tail.n - 1) * 3
-            t3.set(tail.p[k], 0, tail.p[k + 2]).normalize()
-            fling(tail, t3.x * 2.6, 1.2, t3.z * 2.6, (t) => 1.1 - 0.6 * t)
+            kick(tail, (a3.x * 1.5 + front.x * 0.9) * hard, 0.9 * hard, (a3.z * 1.5 + front.z * 0.9) * hard, (s) => 1 - 0.75 * s)
           })
         }
-        if (state.since > 0.55) state.held[0] = state.held[1] = false
-      }
-
-      for (let i = 0; i < 2; i++) {
-        const tail = tails[i]
-        const k = (tail.n - 1) * 3
-        tail.pinEnd = state.held[i]
-        if (state.held[i]) {
-          const ease = 1 - Math.exp(-dt * 24)
-          const goal = state.target[i]
-          place(
-            tail,
-            tail.n - 1,
-            tail.p[k] + (goal.x - tail.p[k]) * ease,
-            tail.p[k + 1] + (goal.y - tail.p[k + 1]) * ease,
-            tail.p[k + 2] + (goal.z - tail.p[k + 2]) * ease,
-          )
-          // A taut ribbon is as long as the way to the hand; it does not stretch like rubber.
-          const reach = Math.hypot(tail.p[k] - tail.p[0], tail.p[k + 1] - tail.p[1], tail.p[k + 2] - tail.p[2])
-          tail.stretch = Math.max(1, (reach * 1.04) / TAIL_LENGTH)
-        } else {
-          tail.stretch += (1 - tail.stretch) * (1 - Math.exp(-dt * 6))
+        if (!state.welded && t >= WELD_AT) {
+          state.welded = true
+          // Nothing holds the middle now: the two halves are one ribbon, and it goes after its ends.
+          for (const tail of tails) {
+            tail.pinEnd = false
+            kick(tail, front.x * 1.3, 1.6, front.z * 1.3, (s) => s * s)
+          }
+          sim.weld(0, 1)
         }
+        // It is drawn off the box towards the people who pulled, and left to settle.
+        const drawOff = t < WELD_AT ? 0 : 2.6 * (1 - smooth(0.9, 1.5, t))
+        sim.pull[0] = front.x * drawOff
+        sim.pull[2] = front.z * drawOff
+        const flutter = t < FLING_AT ? 0 : 1.2 * (1 - smooth(1.4, 2.4, t))
+        sim.gust[0] = right.x * flutter
+        sim.gust[2] = right.z * flutter
+        if (t > CALM_AFTER) world.rough = 1
+        if (t > CALM_AFTER) tails[0].keep = tails[1].keep = 0.9
+        if (t > REST_AFTER) state.still = true
       }
 
-      simulate(dt)
-      buildBow()
-      buildMesh()
+      sim.step(dt)
+      build()
     },
     dispose() {
       geometry.dispose()

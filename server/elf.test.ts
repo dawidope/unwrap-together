@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ElfBot } from './elf'
-import type { Phase, RoomState } from '../shared/protocol'
+import { ElfBot } from './elf.ts'
+import type { Phase, RoomState } from '../shared/protocol.ts'
 
 const st = (phase: Phase, recipient = 0): RoomState => ({
   giftId: 'g', mode: 'box', phase, paused: false, seats: { giver: true, recipient: true },

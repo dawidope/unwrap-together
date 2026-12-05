@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { getContext, onShutdown, upgradeWebSocket, type Config } from '@netlify/server'
-import { handleApi, type ApiDeps } from '../../server/api'
-import { RateLimiter } from '../../server/ratelimit'
-import { Rooms, type SocketLike } from '../../server/rooms'
-import { BlobsStore } from '../../server/store'
+import { handleApi, type ApiDeps } from '../../server/api.ts'
+import { RateLimiter } from '../../server/ratelimit.ts'
+import { Rooms, type SocketLike } from '../../server/rooms.ts'
+import { BlobsStore } from '../../server/store.ts'
 
 const store = new BlobsStore()
 const now = () => Date.now()

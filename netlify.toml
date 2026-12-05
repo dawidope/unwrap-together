@@ -27,3 +27,8 @@ status = 200
 
 [server]
 includedFiles = ["server/assets/**"]
+
+[dev]
+command = "npx vite --port 5173 --strictPort"
+targetPort = 5173
+autoLaunch = false

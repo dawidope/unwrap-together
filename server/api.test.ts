@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { handleApi, type ApiDeps } from './api'
-import { MemoryStore } from './store'
-import { RateLimiter } from './ratelimit'
-import { sha256Hex } from '../shared/ids'
-import type { GiftRecord } from './gift'
+import { handleApi, type ApiDeps } from './api.ts'
+import { MemoryStore } from './store.ts'
+import { RateLimiter } from './ratelimit.ts'
+import { sha256Hex } from '../shared/ids.ts'
+import type { GiftRecord } from './gift.ts'
 
 function setup(limit = 20) {
   const store = new MemoryStore()

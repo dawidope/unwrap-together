@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
-import { Room, type RoomDeps, type RoomSnapshot, type Outgoing } from './room'
-import type { GiftRecord } from './gift'
-import { mulberry32, hashString } from '../shared/rng'
-import { TILE_COUNT } from '../shared/rules'
+import { Room, type RoomDeps, type RoomSnapshot, type Outgoing } from './room.ts'
+import type { GiftRecord } from './gift.ts'
+import { mulberry32, hashString } from '../shared/rng.ts'
+import { TILE_COUNT } from '../shared/rules.ts'
 
 function gift(over: Partial<GiftRecord> = {}): GiftRecord {
   return {

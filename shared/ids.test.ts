@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { newGiftId, newGiverKey, sha256Hex } from './ids'
+import { newGiftId, newGiverKey, sha256Hex } from './ids.ts'
 
 it('ids have the right shape', () => {
   expect(newGiftId()).toMatch(/^[0-9A-Za-z]{10}$/)

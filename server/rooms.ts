@@ -1,10 +1,10 @@
-import type { ClientMsg, ServerMsg } from '../shared/protocol'
-import { FRAME_ROLE_BYTE } from '../shared/protocol'
-import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC } from '../shared/rules'
-import { sha256Hex } from '../shared/ids'
-import { BOT_CLIENT_ID, Room, type Outgoing } from './room'
-import { ElfBot } from './elf'
-import type { Store } from './store'
+import type { ClientMsg, ServerMsg } from '../shared/protocol.ts'
+import { FRAME_ROLE_BYTE } from '../shared/protocol.ts'
+import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC } from '../shared/rules.ts'
+import { sha256Hex } from '../shared/ids.ts'
+import { BOT_CLIENT_ID, Room, type Outgoing } from './room.ts'
+import { ElfBot } from './elf.ts'
+import type { Store } from './store.ts'
 
 export interface SocketLike {
   send(data: string | Uint8Array): void
@@ -53,7 +53,11 @@ export class Rooms {
   private loading = new Map<string, Promise<Entry | null>>()
   private sockets = new Set<SocketLike>()
 
-  constructor(private deps: RoomsDeps) {}
+  private deps: RoomsDeps
+
+  constructor(deps: RoomsDeps) {
+    this.deps = deps
+  }
 
   roomCount(): number {
     return this.entries.size

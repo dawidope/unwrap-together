@@ -1,10 +1,10 @@
-import type { ClientMsg, Phase, Role, RoomState, ServerMsg } from '../shared/protocol'
+import type { ClientMsg, Phase, Role, RoomState, ServerMsg } from '../shared/protocol.ts'
 import {
   TILE_COUNT, PEEL_REVEAL_RATIO, RIBBON_THRESHOLD, RIBBON_HOLD_MS, PULL_STALE_MS,
   PINATA_HP, SWING_COOLDOWN_MS, PINATA_INTRO_MS, damageFor, clamp01, clampUnit,
-} from '../shared/rules'
-import { hashString } from '../shared/rng'
-import { toPublic, type GiftRecord } from './gift'
+} from '../shared/rules.ts'
+import { hashString } from '../shared/rng.ts'
+import { toPublic, type GiftRecord } from './gift.ts'
 
 export interface RoomSnapshot { phase: Phase; peeled: number[]; damage: number; hits: number; updatedAt: number }
 export type Audience = 'all' | 'others' | 'self'

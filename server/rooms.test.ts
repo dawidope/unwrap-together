@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Rooms, type SocketLike } from './rooms'
-import { MemoryStore } from './store'
-import { sha256Hex } from '../shared/ids'
-import type { GiftRecord } from './gift'
-import type { ServerMsg } from '../shared/protocol'
+import { Rooms, type SocketLike } from './rooms.ts'
+import { MemoryStore } from './store.ts'
+import { sha256Hex } from '../shared/ids.ts'
+import type { GiftRecord } from './gift.ts'
+import type { ServerMsg } from '../shared/protocol.ts'
 
 class FakeSocket implements SocketLike {
   sent: (string | Uint8Array)[] = []

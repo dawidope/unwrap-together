@@ -1,4 +1,4 @@
-import type { ClientMsg, Mode, RoomState } from '../shared/protocol'
+import type { ClientMsg, Mode, RoomState } from '../shared/protocol.ts'
 
 const ROPE_X = { amp: 0.35, periodMs: 3200 }
 const ROPE_Y = { amp: 0.15, periodMs: 2100 }
@@ -11,7 +11,13 @@ export class ElfBot {
   private engagedSince: number | null = null
   private pulling = false
 
-  constructor(private mode: Mode, private now: () => number) {}
+  private mode: Mode
+  private now: () => number
+
+  constructor(mode: Mode, now: () => number) {
+    this.mode = mode
+    this.now = now
+  }
 
   step(state: RoomState): ClientMsg[] {
     const t = this.now()

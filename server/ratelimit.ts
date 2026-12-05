@@ -1,6 +1,13 @@
 export class RateLimiter {
   private hits = new Map<string, number[]>()
-  constructor(private limit: number, private windowMs: number, private now: () => number) {}
+  private limit: number
+  private windowMs: number
+  private now: () => number
+  constructor(limit: number, windowMs: number, now: () => number) {
+    this.limit = limit
+    this.windowMs = windowMs
+    this.now = now
+  }
 
   allow(key: string): boolean {
     const t = this.now()

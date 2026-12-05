@@ -1,4 +1,4 @@
-import type { GiftPublic, LookId, Mode } from '../shared/protocol'
+import type { GiftPublic, LookId, Mode } from '../shared/protocol.ts'
 
 export interface GiftRecord {
   id: string; mode: Mode; look: LookId; from: string; to: string; message: string; note?: string

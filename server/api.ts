@@ -1,8 +1,8 @@
-import { newGiftId, newGiverKey, sha256Hex } from '../shared/ids'
-import type { LookId, Mode } from '../shared/protocol'
-import { toPublic, type GiftRecord } from './gift'
-import type { RateLimiter } from './ratelimit'
-import type { Store } from './store'
+import { newGiftId, newGiverKey, sha256Hex } from '../shared/ids.ts'
+import type { LookId, Mode } from '../shared/protocol.ts'
+import { toPublic, type GiftRecord } from './gift.ts'
+import type { RateLimiter } from './ratelimit.ts'
+import type { Store } from './store.ts'
 
 export interface ApiDeps {
   store: Store; now(): number; limiter: RateLimiter; ip(req: Request): string; demoPhoto(): Promise<ArrayBuffer>

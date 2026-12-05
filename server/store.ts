@@ -1,6 +1,6 @@
 import { getStore } from '@netlify/blobs'
-import type { GiftRecord } from './gift'
-import type { RoomSnapshot } from './room'
+import type { GiftRecord } from './gift.ts'
+import type { RoomSnapshot } from './room.ts'
 
 export interface Store {
   putGift(g: GiftRecord): Promise<void>

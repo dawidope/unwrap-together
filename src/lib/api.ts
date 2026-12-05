@@ -2,7 +2,10 @@ import type { GiftPublic, LookId, Mode } from '../../shared/protocol'
 
 export interface CreatedGift { id: string; giverKey: string; recipientUrl: string; giverUrl: string }
 
-/** A non-2xx answer from the API. `message` is the server's own `error` sentence when it sent one. */
+/**
+ * A non-2xx answer from the API; `message` is the server's own `error` sentence when it sent one.
+ * Status 0 means the request timed out on this side.
+ */
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -11,6 +14,8 @@ export class ApiError extends Error {
     this.status = status
   }
 }
+
+const CREATE_TIMEOUT_MS = 30_000
 
 async function readJson<T>(res: Response): Promise<T> {
   if (res.ok) return (await res.json()) as T
@@ -33,7 +38,16 @@ export async function createGift(f: {
   form.set('message', f.message)
   if (f.note) form.set('note', f.note)
   form.set('photo', f.photo, 'photo.jpg')
-  return readJson<CreatedGift>(await fetch('/api/gifts', { method: 'POST', body: form }))
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), CREATE_TIMEOUT_MS)
+  try {
+    return await readJson<CreatedGift>(await fetch('/api/gifts', { method: 'POST', body: form, signal: abort.signal }))
+  } catch (e) {
+    if (abort.signal.aborted) throw new ApiError(0, 'The network is slow — please try again.')
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export async function getGift(id: string): Promise<GiftPublic> {

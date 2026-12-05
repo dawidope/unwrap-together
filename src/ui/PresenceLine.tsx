@@ -19,10 +19,10 @@ const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase()
 
 function Chip({ person, waiting }: { person: Person; waiting?: boolean }) {
   const url = useFrameUrl(person.frame)
-  if (waiting) return <div className="chip empty" aria-hidden="true">{initial(person.name)}</div>
+  if (waiting) return <div className="ut-chip ut-empty" aria-hidden="true">{initial(person.name)}</div>
   return (
-    <div className="chip" aria-hidden="true">
-      {url ? <><img src={url} alt="" /><span className="tally" /></> : initial(person.name)}
+    <div className="ut-chip" aria-hidden="true">
+      {url ? <><img src={url} alt="" /><span className="ut-tally" /></> : initial(person.name)}
     </div>
   )
 }
@@ -30,7 +30,7 @@ function Chip({ person, waiting }: { person: Person; waiting?: boolean }) {
 /** A small felt hat pinned to the stand-in's frame, so nobody mistakes the elf for a person. */
 function ElfMark() {
   return (
-    <svg className="elf-mark" viewBox="0 0 22 22" aria-hidden="true">
+    <svg className="ut-elf-mark" viewBox="0 0 22 22" aria-hidden="true">
       <path d="M3 17C5 9 10 4 18 3c-2 4-2 9 0 14Z" fill="#30493C" />
       <path d="M2.5 17h16" stroke="#EFEAE0" strokeWidth="3.2" strokeLinecap="round" />
       <circle cx="18.2" cy="3.2" r="2.3" fill="#D9B878" />
@@ -56,26 +56,26 @@ export function PresenceLine(p: {
 
   return (
     <div role="img" aria-label={label}>
-      <div className="pair">
+      <div className="ut-pair">
         <Chip person={you} />
         {t ? (
-          <div className="gauge">
-            <div className="track" />
-            <div className="mark" style={{ left: mark }} />
-            <div className="mark" style={{ right: mark }} />
-            <div className="fill me" style={{ width: `${t.you * 50}%` }} />
-            <div className="fill them" style={{ width: `${t.partner * 50}%` }} />
-            <div className={t.you >= RIBBON_THRESHOLD && t.partner >= RIBBON_THRESHOLD ? 'knot lit' : 'knot'} />
+          <div className="ut-gauge">
+            <div className="ut-track" />
+            <div className="ut-mark" style={{ left: mark }} />
+            <div className="ut-mark" style={{ right: mark }} />
+            <div className="ut-fill ut-me" style={{ width: `${t.you * 50}%` }} />
+            <div className="ut-fill ut-them" style={{ width: `${t.partner * 50}%` }} />
+            <div className={t.you >= RIBBON_THRESHOLD && t.partner >= RIBBON_THRESHOLD ? 'ut-knot ut-lit' : 'ut-knot'} />
           </div>
         ) : (
-          <div className={partner.online ? 'thread' : 'thread wait'} />
+          <div className={partner.online ? 'ut-thread' : 'ut-thread ut-wait'} />
         )}
-        <div className="chip-wrap">
+        <div className="ut-chip-wrap">
           {partner.isElf && <ElfMark />}
           <Chip person={partner} waiting={!partner.online} />
         </div>
       </div>
-      <div className="pair-cap mono" aria-hidden="true">
+      <div className="ut-pair-cap ut-mono" aria-hidden="true">
         <span>{you.name} · you</span>
         <span>{partner.name}{partner.online ? (partner.isElf ? ' · stand-in' : '') : ' · not here yet'}</span>
       </div>

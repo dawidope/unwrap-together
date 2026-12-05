@@ -13,6 +13,8 @@ export function StepInside(p: {
   photoUrl?: string
   photoBytes?: number
   photoBusy: boolean
+  /** The form was restored after a reload, but the photo itself could not be kept. */
+  photoLost?: boolean
   onPickPhoto(file: File): void
 }) {
   const { values: v, onChange } = p
@@ -34,40 +36,40 @@ export function StepInside(p: {
 
   return (
     <>
-      <h1 className="h-step">What’s <em>inside?</em></h1>
+      <h1 className="ut-h-step">What’s <em>inside?</em></h1>
 
-      <div className="photo-row">
-        <label className={p.photoBusy ? 'mini-pola busy' : 'mini-pola'} htmlFor="gift-photo">
-          {p.photoUrl ? <img src={p.photoUrl} alt="Your photo" /> : <span className="blank" aria-hidden="true">+</span>}
+      <div className="ut-photo-row">
+        <label className={p.photoBusy ? 'ut-mini-pola ut-busy' : 'ut-mini-pola'} htmlFor="gift-photo">
+          {p.photoUrl ? <img src={p.photoUrl} alt="Your photo" /> : <span className="ut-blank" aria-hidden="true">+</span>}
         </label>
         <div>
-          <span className="lab">{p.photoBusy ? 'Photo · shrinking…' : p.photoBytes ? `Photo · ${kb(p.photoBytes)}` : 'Photo'}</span>
+          <span className="ut-lab">{p.photoBusy ? 'Photo · shrinking…' : p.photoBytes ? `Photo · ${kb(p.photoBytes)}` : p.photoLost ? 'Photo · please choose it again' : 'Photo'}</span>
           <p>Shrunk on your phone before upload. Location data is removed.</p>
-          <label className="btn-s" htmlFor="gift-photo">{p.photoUrl ? 'Replace photo' : 'Choose a photo'}</label>
-          <input id="gift-photo" className="sr-only" type="file" accept="image/*" onChange={pick} />
+          <label className="ut-btn-s" htmlFor="gift-photo">{p.photoUrl ? 'Replace photo' : 'Choose a photo'}</label>
+          <input id="gift-photo" className="ut-sr-only" type="file" accept="image/*" onChange={pick} />
         </div>
       </div>
 
-      <div className="two">
-        <label className="field">
+      <div className="ut-two">
+        <label className="ut-field">
           <span>To</span>
           <input value={v.to} onChange={(e) => onChange({ to: e.target.value })} maxLength={LIMITS.name}
             placeholder="Mia" autoComplete="off" autoCapitalize="words" enterKeyHint="next" />
         </label>
-        <label className="field">
+        <label className="ut-field">
           <span>From</span>
           <input value={v.from} onChange={(e) => onChange({ from: e.target.value })} maxLength={LIMITS.name}
             placeholder="Grandma" autoComplete="off" autoCapitalize="words" enterKeyHint="next" />
         </label>
       </div>
 
-      <label className="msg">
-        <span className="lab"><span>Your message · shown in handwriting</span><span>{v.message.length} / {LIMITS.message}</span></span>
+      <label className="ut-msg">
+        <span className="ut-lab"><span>Your message · shown in handwriting</span><span>{v.message.length} / {LIMITS.message}</span></span>
         <textarea ref={area} rows={3} value={v.message} onChange={(e) => onChange({ message: e.target.value })}
           maxLength={LIMITS.message} placeholder="Write it the way you’d say it." />
       </label>
 
-      <label className="field" style={{ marginTop: 14 }}>
+      <label className="ut-field" style={{ marginTop: 14 }}>
         <span>A note for afterwards · optional</span>
         <input value={v.note} onChange={(e) => onChange({ note: e.target.value })} maxLength={LIMITS.note}
           placeholder="Look in the garage." autoComplete="off" enterKeyHint="done" />

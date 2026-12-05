@@ -53,7 +53,7 @@ export function encodeFrame(canvas: { toDataURL(type: string, quality: number): 
 }
 
 /**
- * Pushes frames from a playing camera `video` (the one `startFlipbook` returns) into `buffer` until stopped.
+ * Pushes frames from a playing camera `video` (this device's own camera) into `buffer` until stopped.
  * Frames are never mirrored and never leave the device from here.
  */
 export function startReactionCapture(

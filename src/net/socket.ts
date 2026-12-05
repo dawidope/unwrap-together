@@ -6,6 +6,8 @@ import { useRoom } from './store'
 export interface RoomConnection {
   send(m: ClientMsg): void
   sendFrame(b: ArrayBuffer): void
+  /** Bytes said but not yet on the wire: a line that is not keeping up. */
+  buffered(): number
   close(): void
 }
 
@@ -192,6 +194,9 @@ export function connectRoom(o: {
     },
     sendFrame(b) {
       if (ws?.readyState === 1) ws.send(b)
+    },
+    buffered() {
+      return ws?.bufferedAmount ?? 0
     },
     close() {
       final = true

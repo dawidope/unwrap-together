@@ -293,6 +293,57 @@ p.ut-cam{cursor:default;opacity:.8}
 .ut-reaction figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;color:var(--graphite)}
 .ut .ut-reaction .ut-btn-s{min-width:76px;color:var(--ink)}
 
+/* ───────── the call: two faces on the line ───────── */
+/* Phone: the two windows sit on the presence line in the top band (44 px bar + 96 px windows < 150 px),
+   the names and the call's state on the line between them. Your own is smaller and mirrored. */
+.ut-pair.ut-faces{--face-you:64px;--face-them:96px}
+.ut-face{margin:0;position:relative}
+.ut-face-you{--w:var(--face-you)}
+.ut-face-them{--w:var(--face-them)}
+.ut-face-slot{position:relative;width:var(--w);height:var(--w)}
+.ut .ut-face-win{position:absolute;top:0;width:100%;height:100%;border-radius:3px;overflow:hidden;background:var(--bone);cursor:zoom-in;
+  box-shadow:0 0 0 1px rgba(28,26,23,.55),0 10px 22px -10px rgba(0,0,0,.55);
+  transition:width .3s cubic-bezier(.2,.8,.2,1),height .3s cubic-bezier(.2,.8,.2,1)}
+.ut-face-you .ut-face-win{left:0}
+.ut-face-them .ut-face-win{right:0}
+.ut-on-dark .ut-face-win{box-shadow:0 0 0 1px rgba(239,234,224,.65),0 10px 22px -10px rgba(0,0,0,.8)}
+.ut-face-win:has(video,img){background:#141210}
+.ut-face-win video,.ut-face-win img,.ut-face-win .ut-elf{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:cover;display:block;border-radius:0!important}
+.ut-face-win .ut-mirror{transform:scaleX(-1)}
+.ut-face-initial{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-style:italic;font-size:calc(var(--w)*.4);color:var(--onset)}
+.ut-face-win .ut-tally{position:absolute;right:5px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--cinnabar);box-shadow:0 0 0 1.5px rgba(247,244,238,.9)}
+.ut .ut-face.ut-away .ut-face-win{background:transparent;box-shadow:none;border:1px dashed rgba(28,26,23,.6);animation:breathe 4s ease-in-out infinite}
+.ut-on-dark .ut-face.ut-away .ut-face-win{border-color:rgba(239,234,224,.6)}
+.ut-on-dark .ut-face.ut-away .ut-face-initial{color:var(--dimtext)}
+.ut-paused .ut-face.ut-away .ut-face-win{animation:none;opacity:.5}
+.ut-face figcaption{display:none}
+/* Tapped: bigger, over the set, until tapped again. */
+.ut-face.ut-big{z-index:2}
+.ut .ut-face.ut-big .ut-face-win{width:min(58vw,240px);height:calc(min(58vw,240px)*4/3);cursor:zoom-out}
+.ut .ut-face-mic{position:absolute;left:-7px;bottom:-7px;z-index:1;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px rgba(28,26,23,.35),0 4px 10px -4px rgba(0,0,0,.5)}
+.ut .ut-face-mic.ut-off{background:var(--cinnabar);color:var(--paper)}
+.ut-face-mic::after{content:"";position:absolute;inset:-9px}
+.ut-face-mic svg{width:13px;height:13px}
+.ut-faces .ut-mid{min-width:0;margin:0 10px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.ut-faces .ut-mid .ut-pair-cap{margin:0}
+.ut-faces .ut-mid .ut-thread{margin:0}
+.ut-faces .ut-mid .ut-gauge{margin:0;height:34px}
+.ut-faces .ut-mid .ut-gauge .ut-track{top:16px}.ut-faces .ut-mid .ut-gauge .ut-fill{top:14px}
+.ut-faces .ut-mid .ut-gauge .ut-mark{top:9px}.ut-faces .ut-mid .ut-gauge .ut-knot{top:17px}
+.ut-call-note{min-height:13px;font-size:8.5px;line-height:1.45;letter-spacing:.07em;text-align:center;color:var(--onset);text-wrap:balance;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ut-on-dark .ut-call-note{color:var(--dimtext)}
+.ut .ut-hear{position:relative;display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border-radius:2px;font:inherit;letter-spacing:inherit;text-transform:inherit;
+  background:var(--ink);color:var(--paper)}
+.ut-on-dark .ut-hear{background:var(--bone);color:var(--ink)}
+.ut-hear::after{content:"";position:absolute;inset:-10px -4px}
+/* In the climax the bar above the faces fades, so they rise into the letterbox's top bar. */
+.ut-line.ut-keep{transition:opacity .15s linear,transform .42s cubic-bezier(.2,.8,.2,1)}
+.ut-gift-top.ut-off .ut-line.ut-keep{transform:translateY(-44px)}
+/* The rope's rail starts under the band; its arrow would touch the partner's window, so it starts a little lower. */
+.ut-gift:has(.ut-faces) .ut-ropeline{top:calc(168px + var(--safe-t))}
+
 /* ───────── landing: the live studio ───────── */
 .ut-loading{min-height:var(--screen-h);background:var(--seamless)}
 .ut-hero-stage{position:absolute;left:0;right:0;top:96px;height:100%;animation:expose .9s ease-out both}
@@ -316,12 +367,13 @@ p.ut-cam{cursor:default;opacity:.8}
 .ut-gift-wait p{animation:breathe 2.4s ease-in-out infinite}
 .ut-curtain{position:absolute;inset:0;z-index:2;background:#141210;opacity:0;pointer-events:none;transition:opacity .55s ease-out}
 .ut-curtain.ut-down{opacity:1;transition:opacity .24s ease-in}
-.ut-gift-ui{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;pointer-events:none;
+.ut-gift-ui{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;pointer-events:none;
   padding:calc(4px + var(--safe-t)) calc(var(--gutter) + var(--safe-r)) calc(18px + var(--safe-b)) calc(var(--gutter) + var(--safe-l))}
 .ut-gift-ui :where(button,a,.ut-sheet,.ut-qrcode){pointer-events:auto}
-.ut-gift-top,.ut-hud-wrap{transition:opacity .15s linear}
-.ut-gift-top.ut-off,.ut-hud-wrap.ut-off{opacity:0}
-.ut-gift-top.ut-off *,.ut-hud-wrap.ut-off *{pointer-events:none}
+/* In the climax the captions fade out, but a call's faces stay: that is the moment to see them. */
+.ut-slate,.ut-gift-tools,.ut-watching,.ut-line,.ut-hud-wrap{transition:opacity .15s linear}
+.ut-gift-top.ut-off :is(.ut-slate,.ut-gift-tools,.ut-watching,.ut-line:not(.ut-keep)),.ut-hud-wrap.ut-off{opacity:0}
+.ut-gift-top.ut-off :is(.ut-slate,.ut-gift-tools,.ut-watching,.ut-line:not(.ut-keep)) *,.ut-hud-wrap.ut-off *{pointer-events:none}
 .ut-gift-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
 .ut-slate{font-family:var(--serif);font-weight:300;font-style:italic;font-size:17px;letter-spacing:-.01em;line-height:1.15;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -372,8 +424,8 @@ p.ut-cam{cursor:default;opacity:.8}
 .ut-ropeline .ut-ar.ut-up{top:-16px}.ut-ropeline .ut-ar.ut-down{bottom:-16px}
 .ut-ropeline.ut-big small{top:calc(100% + 22px)}
 
-/* letterbox */
-.ut-letterbox{position:absolute;inset:0;z-index:5;pointer-events:none}
+/* letterbox: under the captions (which are all faded out by then), so a call's faces stay over the bars */
+.ut-letterbox{position:absolute;inset:0;z-index:3;pointer-events:none}
 .ut-letterbox>div{position:absolute;left:0;right:0;height:max(11%,64px);background:#0B0A09;transition:transform .42s cubic-bezier(.2,.8,.2,1)}
 .ut-bar-top{top:0;transform:translateY(-101%)}
 .ut-bar-bottom{bottom:0;transform:translateY(101%);display:flex;align-items:center;justify-content:flex-end;padding:0 calc(var(--gutter) + var(--safe-r)) var(--safe-b)}
@@ -429,6 +481,20 @@ p.ut-cam{cursor:default;opacity:.8}
   .ut-ropeline{top:22%;bottom:26%;right:56px}
   .ut-ropeline.ut-big{right:56px}
 }
+@media (min-width:900px) and (orientation:landscape){
+  /* Wide: the faces leave the line for the two sides of the set, big; the line keeps the names and the call's state. */
+  .ut-pair.ut-faces{display:block;--face-you:136px;--face-them:208px}
+  .ut-faces .ut-face{position:absolute;top:84px}
+  .ut-faces .ut-face-you{left:56px}
+  .ut-faces .ut-face-them{right:56px}
+  .ut-faces .ut-face figcaption{display:block;margin-top:9px;font-size:9.5px;color:var(--onset);white-space:nowrap}
+  .ut-on-dark .ut-faces .ut-face figcaption{color:var(--dimtext)}
+  .ut-faces .ut-face-them figcaption{text-align:right}
+  .ut-faces .ut-mid{margin:0;min-height:44px;padding-top:6px}
+  .ut .ut-face.ut-big .ut-face-win{width:min(26vw,320px);height:calc(min(26vw,320px)*3/4)}
+  .ut-gift-top.ut-off .ut-line.ut-keep{transform:none}
+  .ut-gift:has(.ut-faces) .ut-ropeline{top:max(22%,340px)}
+}
 @keyframes dot{0%,20%{opacity:.15}50%{opacity:1}100%{opacity:.15}}
 @keyframes rise{0%{transform:translateY(14px) scale(.7);opacity:0}20%{opacity:1}100%{transform:translateY(-150px) scale(1.15);opacity:0}}
 @keyframes sheet{from{transform:translateY(100%)}to{transform:none}}
@@ -477,6 +543,8 @@ p.ut-cam{cursor:default;opacity:.8}
   padding:12px 14px 36px;gap:12px;align-items:start;grid-template-columns:1fr 116px;box-shadow:0 0 0 1px var(--hair),0 24px 40px -18px rgba(0,0,0,.7);
   animation:exposeType .25s ease-out both}
 .ut-demob.ut-open .ut-demob-card{display:grid}
+/* Opened on a phone, the card stands above the bottom-right corner, where production pins the "Powered by Netlify" badge. */
+.ut-demob.ut-open .ut-demob-card{position:fixed;top:auto;left:calc(var(--gutter) + var(--safe-l));right:calc(var(--gutter) + var(--safe-r));bottom:calc(56px + var(--safe-b))}
 .ut-demob-who{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .ut-demob-who .ut-mono{font-size:8.5px;line-height:1.45;color:var(--graphite)}
 .ut-demob-text p{font-family:var(--serif);font-weight:300;font-size:17px;line-height:1.14;letter-spacing:-.015em}
@@ -494,18 +562,20 @@ p.ut-cam{cursor:default;opacity:.8}
 
 @media (min-width:900px) and (orientation:landscape){
   /* Wide: the card is always out, set beside the scene under the rope like a catalogue caption. */
-  .ut-demob{position:absolute;right:56px;bottom:28px;margin:0}
+  /* Above the bottom-right corner, where production pins the "Powered by Netlify" badge (~180 x 40 px). */
+  .ut-demob{position:absolute;right:56px;bottom:72px;margin:0}
   .ut-assist{position:static}
   .ut-demob.ut-bare{display:block}
   .ut-demob-chip,.ut-demob-close{display:none!important}
   .ut-demob-card{display:grid;position:static;max-width:400px;align-items:center;grid-template-columns:minmax(0,224px) auto;gap:18px;padding:0;background:none;color:inherit;box-shadow:none;
     text-align:right;animation:exposeType .6s ease-out both}
   .ut-demob.ut-bare .ut-demob-card{grid-template-columns:minmax(0,224px)}
+  .ut-demob.ut-open .ut-demob-card{position:static}
   .ut-demob-who{flex-direction:row-reverse}
   .ut-on-dark .ut-demob-who .ut-mono{color:var(--dimtext)}
   .ut-demob-text p{font-size:22px}
   .ut-demob .ut-qrcode{width:clamp(112px,17vh,148px);height:clamp(112px,17vh,148px);box-shadow:0 0 0 5px #F7F4EE,0 18px 30px -14px rgba(0,0,0,.7)}
-  .ut-has-demob .ut-ropeline{bottom:calc(clamp(112px,17vh,148px) + 96px)}
+  .ut-has-demob .ut-ropeline{bottom:calc(clamp(112px,17vh,148px) + 140px)}
   .ut-toast{top:104px;font-size:10.5px}
 }
 

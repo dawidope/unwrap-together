@@ -1,0 +1,146 @@
+/**
+ * The decisions behind the live call, kept apart from the browser so they can be tested: who gives way
+ * when both sides offer at once, how a peer connection from an earlier visit is recognised, which
+ * transceiver carries this side's camera or mic, how the call falls back to the server's flipbook,
+ * and how the flipbook keeps its frames small.
+ */
+
+export type SeatRole = 'giver' | 'recipient'
+export type MediaKind = 'audio' | 'video'
+
+/** Public STUN only: no TURN, so a call that cannot go device to device falls back to the flipbook. */
+export const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302']
+/** A call that has not connected device to device by then falls back to the flipbook through the server. */
+export const CONNECT_TIMEOUT_MS = 8000
+/** The polite side waits this long before it offers, so the two rarely offer at the same moment. */
+export const POLITE_DELAY_MS = 900
+/** A call that dropped to "disconnected" gets this long to come back by itself before its ICE restarts. */
+export const DISCONNECT_GRACE_MS = 2500
+/** While on the flipbook, the giver tries a fresh device-to-device call after these pauses, then stops trying. */
+export const RETRY_AFTER_MS = [15_000, 45_000] as const
+/**
+ * A call whose ICE never even started by the timeout lost a signal on the way: the giver starts over
+ * at once, the recipient this much later if the giver's fresh start has not reached it by then.
+ */
+export const IDLE_RETRY_POLITE_MS = 3000
+
+/**
+ * "Perfect negotiation": when both sides offer at once, the polite one rolls its offer back and takes
+ * the other's. The recipient is polite, the giver is not, on every device, so the two never both give way.
+ */
+export function isPolite(role: SeatRole): boolean {
+  return role === 'recipient'
+}
+
+/** RTCConfiguration for the call. `blocked` (`?rtc=off`) gathers no candidate at all, so the call can never connect. */
+export function iceConfig(blocked: boolean): RTCConfiguration {
+  return blocked ? { iceServers: [], iceTransportPolicy: 'relay' } : { iceServers: [{ urls: STUN_SERVERS }] }
+}
+
+/**
+ * The session id on the `o=` line of a description. It stays the same for the whole life of one
+ * RTCPeerConnection, so a new one means the other side started over (a reload, a reset).
+ */
+export function sdpSession(sdp: string): string | null {
+  const m = /^o=\S+ (\S+) /m.exec(sdp)
+  return m ? m[1] : null
+}
+
+/** The other side's session is not the one this connection was talking to: start a fresh connection. */
+export function isStale(known: string | null, incoming: string | null): boolean {
+  return known !== null && incoming !== null && known !== incoming
+}
+
+/** Just enough of an RTCRtpTransceiver for the choices below. */
+export interface TransceiverLike {
+  mid: string | null
+  direction: string
+  currentDirection: string | null
+  sender: { track: { kind: string } | null }
+  receiver: { track: { kind: string; readyState: string } }
+}
+
+const alive = (t: TransceiverLike) => t.direction !== 'stopped' && t.currentDirection !== 'stopped'
+
+/**
+ * The transceiver this side sends its `kind` on: the one already sending, else one already negotiated,
+ * else any that is not stopped. Reusing it means a toggle changes a direction, never adds a section.
+ */
+export function pickTransceiver<T extends TransceiverLike>(list: readonly T[], kind: MediaKind): T | null {
+  const same = list.filter((t) => alive(t) && t.receiver.track.kind === kind)
+  return same.find((t) => t.sender.track !== null) ?? same.find((t) => t.mid !== null) ?? same[0] ?? null
+}
+
+/**
+ * The other side's `kind` track, if the negotiated direction says they send it. The direction, not the
+ * track's `muted` flag: every camera toggle renegotiates it, whereas Chrome can leave a receiver track
+ * flagged muted for good, media flowing, after an offer collision was rolled back.
+ */
+export function liveRemote<T extends TransceiverLike>(list: readonly T[], kind: MediaKind): T['receiver']['track'] | null {
+  for (const t of list) {
+    const track = t.receiver.track
+    if (track.kind !== kind || !alive(t)) continue
+    if ((t.currentDirection === 'sendrecv' || t.currentDirection === 'recvonly') && track.readyState === 'live') return track
+  }
+  return null
+}
+
+/** Where the call stands: nobody asked for it, connecting, device to device, or on the server's flipbook. */
+export type Link = 'idle' | 'connecting' | 'p2p' | 'fallback'
+export type LinkEvent = 'start' | 'connected' | 'timeout' | 'lost' | 'closed'
+
+/**
+ * A flipbook already running keeps running while a fresh attempt connects; only `connected`
+ * takes the call off it, and only `closed` ends it.
+ */
+export function nextLink(link: Link, e: LinkEvent): Link {
+  switch (e) {
+    case 'start':
+    case 'lost':
+      return link === 'fallback' ? 'fallback' : 'connecting'
+    case 'connected':
+      return 'p2p'
+    case 'timeout':
+      return link === 'connecting' ? 'fallback' : link
+    case 'closed':
+      return 'idle'
+  }
+}
+
+/** RTCPeerConnection's state, also where only the older ICE state is reported. */
+export function peerState(pc: { connectionState?: string; iceConnectionState?: string }): 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed' {
+  const c = pc.connectionState
+  if (c === 'new' || c === 'connecting' || c === 'connected' || c === 'disconnected' || c === 'failed' || c === 'closed') return c
+  switch (pc.iceConnectionState) {
+    case 'connected':
+    case 'completed':
+      return 'connected'
+    case 'checking':
+      return 'connecting'
+    case 'disconnected':
+    case 'failed':
+    case 'closed':
+      return pc.iceConnectionState
+    default:
+      return 'new'
+  }
+}
+
+/** Flipbook over the server: frames per second (under the room's 12) and the JPEG size each frame aims at. */
+export const FALLBACK_FPS = 10
+export const FALLBACK_TARGET_BYTES = 11_000
+export const QUALITY_MIN = 0.35
+export const QUALITY_MAX = 0.8
+const QUALITY_STEP = 0.05
+
+/**
+ * Next JPEG quality for the flipbook: down a step when a frame came out well over the target or the
+ * socket is backing up, up a step when it came out well under, always within QUALITY_MIN..QUALITY_MAX.
+ */
+export function nextQuality(q: number, bytes: number, o: { target?: number; congested?: boolean } = {}): number {
+  const target = o.target ?? FALLBACK_TARGET_BYTES
+  let next = q
+  if (o.congested || bytes > target * 1.25) next = q - QUALITY_STEP
+  else if (bytes < target * 0.75) next = q + QUALITY_STEP
+  return Math.round(Math.min(QUALITY_MAX, Math.max(QUALITY_MIN, next)) * 100) / 100
+}

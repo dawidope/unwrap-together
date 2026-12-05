@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClientMsg } from '../../../shared/protocol'
+import { holdSignals } from '../../camera/signals'
 import { connectRoom, type RoomConnection } from '../../net/socket'
 import { useRoom } from '../../net/store'
 
 /** What the page may say to the room. Safe to call at any time; words said while offline are dropped. */
-export type RoomLine = Pick<RoomConnection, 'send' | 'sendFrame'>
+export type RoomLine = Pick<RoomConnection, 'send' | 'sendFrame' | 'buffered'>
 
 /** The store outlives pages: every visit starts from nothing, not from the last gift. */
 const EMPTY = { status: 'connecting', you: 'spectator', gift: undefined, room: undefined, error: undefined } as const
@@ -26,6 +27,8 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined, client
 
   useEffect(() => {
     useRoom.setState(EMPTY)
+    // From the first word of the room, keep what the other side says to the call until the call listens.
+    const release = holdSignals()
     const c = connectRoom({ giftId, giverKey, clientId })
     conn.current = c
     // A page put aside (back, a link, the app switcher on some phones) may be kept whole, socket and
@@ -38,6 +41,7 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined, client
       window.removeEventListener('pagehide', leave)
       window.removeEventListener('pageshow', back)
       c.close()
+      release()
       if (conn.current === c) conn.current = null
     }
   }, [giftId, giverKey, clientId, returns])
@@ -46,6 +50,7 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined, client
     () => ({
       send: (m: ClientMsg) => conn.current?.send(m),
       sendFrame: (b: ArrayBuffer) => conn.current?.sendFrame(b),
+      buffered: () => conn.current?.buffered() ?? 0,
     }),
     [],
   )

@@ -16,7 +16,8 @@ import { GiftScene } from './GiftScene'
 import { LiveElf } from './LiveElf'
 import { markActed, resetLive } from './liveStore'
 import { Presence } from './Presence'
-import { useCamera, useReactionClip } from './useCamera'
+import { useCall } from './useCall'
+import { useReactionClip } from './useCamera'
 import type { RoomLine } from './useGiftRoom'
 import { useBoxProgress, useGiverClip, usePinataProgress } from './useProgress'
 import { useStageDriver } from './useStageDriver'
@@ -97,10 +98,11 @@ export function GiftLive(p: {
     return resetLive
   }, [])
 
-  const camera = useCamera(line, partnerRole)
+  // The call: only between the two seat holders, only while the gift is being opened live, never with the elf.
+  const call = useCall({ line, you, partner: partnerRole, live, here: live && partnerOnline && !elf, online: p.online })
   const clip = useReactionClip({
     enabled: live && you === 'recipient',
-    video: camera.video,
+    video: call.video,
     opening: room.phase === 'open' || revealing,
     lit: beats.lit,
   })
@@ -259,7 +261,7 @@ export function GiftLive(p: {
             <h1 className="ut-slate">{demo && you === 'giver' ? 'You’re the elf now' : `For ${gift.to}, from ${gift.from}`}</h1>
             <div className="ut-gift-tools">
               {!p.online && <span className="ut-mono" role="status">Reconnecting…</span>}
-              {live && you !== 'spectator' && <CameraToggle on={camera.on} denied={camera.denied} onChange={camera.toggle} />}
+              {live && you !== 'spectator' && <CameraToggle on={call.on} failure={call.failure} onChange={call.toggle} />}
               <button
                 type="button"
                 className="ut-cam ut-mono"
@@ -281,6 +283,7 @@ export function GiftLive(p: {
               you={{ name: me, role: you }}
               partner={{ name: partner, role: partnerRole!, online: partnerOnline, isElf: elf }}
               gauge={gauge}
+              call={live ? call : undefined}
             />
           )}
         </header>
@@ -295,7 +298,7 @@ export function GiftLive(p: {
             to={names.to}
             recipientLink={`${location.origin}/g/${gift.id}`}
             roomCode={`${gift.id.slice(0, 3)}-${gift.id.slice(3, 6)}`.toUpperCase()}
-            cameraOn={camera.on}
+            cameraOn={call.on}
           />
         )}
 

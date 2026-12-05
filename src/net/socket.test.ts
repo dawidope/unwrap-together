@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { connectRoom } from './socket'
+import { STALE_AFTER_HIDDEN_MS, WELCOME_TIMEOUT_MS, connectRoom } from './socket'
 import { useRoom } from './store'
 import { roomEvents, type RoomEvent } from './events'
 
@@ -142,7 +142,76 @@ describe('connectRoom', () => {
     expect(FakeWebSocket.instances.length).toBe(1)
     handler()
     expect(FakeWebSocket.instances.length).toBe(2)
+    last().open()
+    last().serverSend(welcome)
     vi.advanceTimersByTime(10000)
     expect(FakeWebSocket.instances.length).toBe(2)
+  })
+
+  it('reconnects after a long hidden period', () => {
+    connect()
+    const first = last()
+    first.open()
+    first.serverSend(welcome)
+    const doc = document as unknown as { visibilityState: string }
+    const handler = (document.addEventListener as ReturnType<typeof vi.fn>).mock.calls[0][1]
+
+    // A short look away keeps the socket.
+    doc.visibilityState = 'hidden'
+    handler()
+    vi.advanceTimersByTime(STALE_AFTER_HIDDEN_MS - 1000)
+    doc.visibilityState = 'visible'
+    handler()
+    expect(FakeWebSocket.instances.length).toBe(1)
+
+    // A long one does not trust it: a new socket says hello, and the old one goes once the new one is welcomed.
+    doc.visibilityState = 'hidden'
+    handler()
+    vi.advanceTimersByTime(STALE_AFTER_HIDDEN_MS + 1000)
+    doc.visibilityState = 'visible'
+    handler()
+    expect(FakeWebSocket.instances.length).toBe(2)
+    expect(useRoom.getState().status).toBe('connecting')
+    const fresh = last()
+    expect(first.readyState).toBe(1)
+    fresh.open()
+    expect(JSON.parse(fresh.sent[0] as string).t).toBe('hello')
+    fresh.serverSend({ ...welcome, state: { ...state, phase: 'open' } })
+    expect(first.readyState).toBe(3)
+    expect(useRoom.getState()).toMatchObject({ status: 'open', room: { phase: 'open' } })
+    // Whatever the old socket still says is not heard, and sends go to the new one.
+    first.serverSend({ t: 'state', state: { ...state, phase: 'lobby' } })
+    expect(useRoom.getState().room?.phase).toBe('open')
+    first.onclose?.({ code: 1006 })
+    vi.advanceTimersByTime(10000)
+    expect(FakeWebSocket.instances.length).toBe(2)
+  })
+
+  it("retries when welcome doesn't arrive", () => {
+    connect()
+    const first = last()
+    first.open()
+    vi.advanceTimersByTime(WELCOME_TIMEOUT_MS - 1)
+    expect(first.readyState).toBe(1)
+    vi.advanceTimersByTime(1)
+    expect(first.readyState).toBe(3)
+    expect(useRoom.getState().status).toBe('closed')
+    // The usual backoff, and the next try has its own deadline.
+    vi.advanceTimersByTime(250)
+    expect(FakeWebSocket.instances.length).toBe(2)
+    last().open()
+    last().serverSend(welcome)
+    vi.advanceTimersByTime(WELCOME_TIMEOUT_MS * 2)
+    expect(FakeWebSocket.instances.length).toBe(2)
+    expect(useRoom.getState().status).toBe('open')
+    // A socket that never even opens is given up on too.
+    last().serverClose(1006)
+    vi.advanceTimersByTime(250)
+    const stuck = last()
+    expect(FakeWebSocket.instances.length).toBe(3)
+    vi.advanceTimersByTime(WELCOME_TIMEOUT_MS)
+    expect(stuck.readyState).toBe(3)
+    vi.advanceTimersByTime(500)
+    expect(FakeWebSocket.instances.length).toBe(4)
   })
 })

@@ -11,6 +11,13 @@ export interface RoomConnection {
 
 const BACKOFF_START = 250
 const BACKOFF_MAX = 4000
+/** A connection the room has not welcomed by then is not going to be: give up on it and try again. */
+export const WELCOME_TIMEOUT_MS = 8000
+/**
+ * A page hidden longer than this does not trust its socket when it is shown again: a phone may have
+ * dropped the connection without a word, and a socket that looks open would swallow everything.
+ */
+export const STALE_AFTER_HIDDEN_MS = 10_000
 
 export function connectRoom(o: {
   giftId: string
@@ -26,6 +33,10 @@ export function connectRoom(o: {
 
   let ws: WebSocket | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
+  let welcomeTimer: ReturnType<typeof setTimeout> | undefined
+  /** The socket a fresh one is replacing; closed once the fresh one is welcomed, so the seat never looks empty. */
+  let retiring: WebSocket | undefined
+  let hiddenAt: number | undefined
   let backoff = BACKOFF_START
   let final = false
 
@@ -35,6 +46,13 @@ export function connectRoom(o: {
     const sock = new Impl(url)
     ws = sock
     sock.binaryType = 'arraybuffer'
+    clearTimeout(welcomeTimer)
+    welcomeTimer = setTimeout(() => {
+      if (ws !== sock || final) return
+      abandon(sock)
+      retireOld()
+      retry()
+    }, WELCOME_TIMEOUT_MS)
     sock.onopen = () => {
       if (ws !== sock) return
       sock.send(JSON.stringify({ t: 'hello', clientId: o.clientId ?? clientId(), giverKey: o.giverKey } satisfies ClientMsg))
@@ -46,6 +64,8 @@ export function connectRoom(o: {
     sock.onclose = (ev: CloseEvent) => {
       if (ws !== sock) return
       ws = undefined
+      clearTimeout(welcomeTimer)
+      retireOld()
       if (final) return
       if (ev.code === 4004) {
         final = true
@@ -54,17 +74,40 @@ export function connectRoom(o: {
         return
       }
       useRoom.setState({ status: 'closed' })
-      if (ev.code === 1012) {
-        schedule(0)
-      } else {
-        schedule(backoff)
-        backoff = Math.min(backoff * 2, BACKOFF_MAX)
-      }
+      if (ev.code === 1012) schedule(0)
+      else retry()
     }
   }
 
   function schedule(ms: number) {
     timer = setTimeout(connect, ms)
+  }
+
+  function retry() {
+    schedule(backoff)
+    backoff = Math.min(backoff * 2, BACKOFF_MAX)
+  }
+
+  /** Stops listening to a socket and closes it. Nothing it says from now on counts. */
+  function abandon(sock: WebSocket) {
+    if (ws === sock) ws = undefined
+    clearTimeout(welcomeTimer)
+    try {
+      sock.close()
+    } catch {
+      /* already closed */
+    }
+    useRoom.setState({ status: 'closed' })
+  }
+
+  function retireOld() {
+    const old = retiring
+    retiring = undefined
+    try {
+      old?.close()
+    } catch {
+      /* already closed */
+    }
   }
 
   function onMessage(data: unknown) {
@@ -83,6 +126,8 @@ export function connectRoom(o: {
     switch (m.t) {
       case 'welcome':
         backoff = BACKOFF_START
+        clearTimeout(welcomeTimer)
+        retireOld()
         useRoom.setState({ status: 'open', you: m.you, room: m.state, gift: m.gift, error: undefined })
         break
       case 'state':
@@ -91,6 +136,8 @@ export function connectRoom(o: {
       case 'error':
         if (m.code === 'not_found') {
           final = true
+          clearTimeout(welcomeTimer)
+          retireOld()
           useRoom.setState({ status: 'closed', error: 'not_found' })
           stopListening()
           ws?.close()
@@ -104,14 +151,35 @@ export function connectRoom(o: {
   }
 
   const onVisibility = () => {
-    if (final || document.visibilityState !== 'visible') return
-    if (ws === undefined && timer !== undefined) {
-      clearTimeout(timer)
+    if (final) return
+    if (document.visibilityState !== 'visible') {
+      hiddenAt ??= Date.now()
+      return
+    }
+    const away = hiddenAt === undefined ? 0 : Date.now() - hiddenAt
+    hiddenAt = undefined
+    if (ws === undefined) {
+      // Waiting to try again: try now.
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        connect()
+      }
+    } else if (away > STALE_AFTER_HIDDEN_MS) {
+      // Long enough for the line to have died quietly. Dial again; the old socket is closed once the
+      // new one is welcomed (the room's welcome brings everything back), so if it was fine, nobody sees a gap.
+      const old = ws
+      ws = undefined
+      clearTimeout(welcomeTimer)
+      retireOld()
+      retiring = old
       connect()
     }
   }
   const hasDoc = typeof document !== 'undefined'
-  if (hasDoc) document.addEventListener('visibilitychange', onVisibility)
+  if (hasDoc) {
+    document.addEventListener('visibilitychange', onVisibility)
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+  }
   function stopListening() {
     if (hasDoc) document.removeEventListener('visibilitychange', onVisibility)
   }
@@ -129,6 +197,8 @@ export function connectRoom(o: {
       final = true
       if (timer !== undefined) clearTimeout(timer)
       timer = undefined
+      clearTimeout(welcomeTimer)
+      retireOld()
       stopListening()
       const s = ws
       ws = undefined

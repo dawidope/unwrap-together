@@ -247,4 +247,18 @@ describe('Rooms robustness', () => {
     await vi.advanceTimersByTimeAsync(10)
     expect([...rec.frames()[0]]).toEqual([0, 4, 2])
   })
+
+  it('closeAll writes the snapshots before it closes the sockets', async () => {
+    const g = await makeGift()
+    const s = await join(g.id, 'r')
+    let written!: () => void
+    const spy = vi.spyOn(store, 'putSnapshot').mockImplementation(() => new Promise<void>((r) => { written = r }))
+    const done = rooms.closeAll(1012, 'Server restarting')
+    await flush()
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(s.closed).toBeNull()
+    written()
+    await done
+    expect(s.closed).toEqual({ code: 1012, reason: 'Server restarting' })
+  })
 })

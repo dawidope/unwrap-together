@@ -63,8 +63,9 @@ export class Rooms {
     return this.entries.size
   }
 
-  closeAll(code: number, reason: string): void {
-    for (const e of this.entries.values()) this.persist(e)
+  /** Writes every room's snapshot, then closes every socket. */
+  async closeAll(code: number, reason: string): Promise<void> {
+    await Promise.all([...this.entries.values()].map((e) => this.persist(e)))
     for (const s of [...this.sockets]) {
       try { s.close(code, reason) } catch { /* already closed */ }
     }
@@ -268,13 +269,14 @@ export class Rooms {
     }
   }
 
-  private persist(entry: Entry): void {
+  /** Writes the room's snapshot. The promise never rejects: a failed write is retried on a later tick. */
+  private persist(entry: Entry): Promise<void> {
     const room = entry.room
     const prevPhase = entry.lastPhase
     entry.lastPhase = room.state().phase
     entry.lastPersistAt = this.deps.now()
     room.dirty = false
-    void this.deps.store.putSnapshot(room.gift.id, room.snapshot()).catch(() => {
+    return this.deps.store.putSnapshot(room.gift.id, room.snapshot()).catch(() => {
       room.dirty = true // retry on the next tick
       entry.lastPhase = prevPhase
       entry.lastPersistAt = 0

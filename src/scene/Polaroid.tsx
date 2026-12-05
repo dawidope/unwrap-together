@@ -178,6 +178,12 @@ export function Polaroid(p: {
   quick?: boolean
   framing?(view: View): void
   settling?(): void
+  /**
+   * Comes up from below its resting place instead of falling to it: out of
+   * an open box. The note is not drawn then (there is no floor in a box to
+   * lay it on), no thump is played and `framing` is not called.
+   */
+  rise?: boolean
 }): JSX.Element {
   const density = getQualityTier() === 'high' ? 5 : 4
   const photo = usePhoto(p.photoUrl)
@@ -192,8 +198,8 @@ export function Polaroid(p: {
     [p.message, p.from, density, written],
   )
   const slip = useMemo(
-    () => (p.note?.trim() && written > 0 ? drawSlip({ note: p.note, density }) : null),
-    [p.note, density, written],
+    () => (p.note?.trim() && written > 0 && !p.rise ? drawSlip({ note: p.note, density }) : null),
+    [p.note, density, written, p.rise],
   )
   const portrait = useThree((s) => s.size.height > s.size.width)
   const slipTo = useMemo(
@@ -204,6 +210,11 @@ export function Polaroid(p: {
   const slipMap = usePrinted(slip?.canvas ?? null)
 
   const height = print.height * UNIT
+  // Rising: from just under its own height below, straight up, slowing as it arrives.
+  const printTo = useMemo<Fall>(
+    () => (p.rise ? { x: 0, z: 0, lean: 8 * DEG, roll: -2.6 * DEG, yaw: 0, from: -(height + 0.2), seconds: 1.5, sway: 0.03, swings: 0.4, phase: 0 } : PRINT_FALL),
+    [p.rise, height],
+  )
   const sheet = useRef<Group>(null)
   const noteSheet = useRef<Group>(null)
   const picture = useRef<MeshStandardMaterial>(null)
@@ -218,10 +229,10 @@ export function Polaroid(p: {
     const quick = !!now.quick
     if (!now.hold) state.t += Math.min(delta, 1 / 30) * timeScale.value
     const t = state.t
-    const seconds = quick ? QUICK.seconds : PRINT_FALL.seconds
+    const seconds = quick ? QUICK.seconds : printTo.seconds
 
     if (sheet.current) {
-      place(sheet.current, PRINT_FALL, t, WIDTH, quick)
+      place(sheet.current, printTo, t, WIDTH, quick)
       // Out of sight, but drawn: nothing is left to compile or upload when it falls.
       if (now.hold) sheet.current.position.y = 40
     }
@@ -238,7 +249,7 @@ export function Polaroid(p: {
     }
 
     if (now.hold) return
-    if (!state.framed) {
+    if (!state.framed && !now.rise) {
       state.framed = true
       now.framing?.(
         polaroidView({
@@ -255,7 +266,7 @@ export function Polaroid(p: {
     }
     if (!state.thumped && t >= seconds) {
       state.thumped = true
-      sfx.play('thump')
+      if (!now.rise) sfx.play('thump')
     }
     const last = seconds + SETTLE + (slip ? (quick ? 0.15 : SLIP_AFTER) : 0)
     if (!state.landed && t >= last) {

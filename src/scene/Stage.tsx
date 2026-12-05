@@ -50,6 +50,8 @@ const SHADOW_FROM: Vec3 = [-3.7, 5, -3]
  * a long soft shadow and the film look.
  *
  * - `dim` (0..1) takes the lights down, in about 600 ms.
+ * - `cameraTarget` is where the camera looks; with `cameraEase` a new target is
+ *   approached over that many seconds, inside the frame loop.
  * - `dolly` scales the camera distance (1 = the default framing, 0.82 = a slow
  *   push-in). It is eased, and the framing is recomputed on every resize.
  * - The canvas fills its parent. The colour at its border is published as the
@@ -74,6 +76,8 @@ export function Stage(p: {
   children: ReactNode
   cameraTarget?: [number, number, number]
   dolly?: number
+  /** Seconds a change of `cameraTarget` takes. 0 (the default) cuts to it. */
+  cameraEase?: number
 }): JSX.Element {
   const tier = useMemo(getQualityTier, [])
   const quality = tierSettings[tier]
@@ -116,7 +120,7 @@ export function Stage(p: {
       }}
       style={{ position: 'absolute', inset: 0, background: `var(${EDGE_VAR})` }}
     >
-      <CameraRig target={target} dolly={p.dolly ?? 1} />
+      <CameraRig target={target} dolly={p.dolly ?? 1} ease={p.cameraEase ?? 0} />
       <Studio set={p.set} dim={p.dim} tier={tier} develop={develop} />
       {p.children}
       <Develop tier={tier} target={target} develop={develop} />
@@ -244,11 +248,13 @@ const Softboxes = memo(function Softboxes() {
  * phone it is centred in the band between the header (top 150 px) and the
  * caption strip (bottom 230 px). `dolly` scales the distance from there.
  */
-function CameraRig({ target, dolly }: { target: Vec3; dolly: number }) {
+function CameraRig({ target, dolly, ease }: { target: Vec3; dolly: number; ease: number }) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const size = useThree((s) => s.size)
   const eased = useEased(dolly, sceneTheme.dollySeconds)
   const [tx, ty, tz] = target
+  // Where the camera looks right now: on the target, or on its way there when `ease` is set.
+  const aim = useRef<Vec3>([tx, ty, tz])
   // Distance for dolly = 1, and the dolly the camera was last placed at.
   const framing = useRef({ distance: 0, placed: Number.NaN })
 
@@ -273,19 +279,33 @@ function CameraRig({ target, dolly }: { target: Vec3; dolly: number }) {
     if (lift) camera.setViewOffset(width, height, 0, lift, width, height)
     else camera.clearViewOffset()
     camera.updateProjectionMatrix()
-  }, [camera, size, tx, ty, tz])
+  }, [camera, size])
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const f = framing.current
+    const a = aim.current
+    // The aim follows the target on the same curve as the dolly, in the frame loop: no React render.
+    if (a[0] !== tx || a[1] !== ty || a[2] !== tz) {
+      const k = ease > 0 ? 1 - Math.exp((-4.6 / ease) * Math.min(delta, 0.1)) : 1
+      a[0] += (tx - a[0]) * k
+      a[1] += (ty - a[1]) * k
+      a[2] += (tz - a[2]) * k
+      if (Math.hypot(tx - a[0], ty - a[1], tz - a[2]) < 0.002) {
+        a[0] = tx
+        a[1] = ty
+        a[2] = tz
+      }
+      f.placed = Number.NaN
+    }
     if (f.placed === eased.current) return
     f.placed = eased.current
     const distance = f.distance * eased.current
     camera.position.set(
-      tx,
-      ty + Math.sin(ELEVATION) * distance,
-      tz + Math.cos(ELEVATION) * distance,
+      a[0],
+      a[1] + Math.sin(ELEVATION) * distance,
+      a[2] + Math.cos(ELEVATION) * distance,
     )
-    camera.lookAt(tx, ty, tz)
+    camera.lookAt(a[0], a[1], a[2])
   })
 
   return null

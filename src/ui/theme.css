@@ -540,6 +540,8 @@ p.ut-cam{cursor:default;opacity:.8}
   padding:12px 14px 36px;gap:12px;align-items:start;grid-template-columns:1fr 116px;box-shadow:0 0 0 1px var(--hair),0 24px 40px -18px rgba(0,0,0,.7);
   animation:exposeType .25s ease-out both}
 .ut-demob.ut-open .ut-demob-card{display:grid}
+/* Opened on a phone, the card stands above the bottom-right corner, where production pins the "Powered by Netlify" badge. */
+.ut-demob.ut-open .ut-demob-card{position:fixed;top:auto;left:calc(var(--gutter) + var(--safe-l));right:calc(var(--gutter) + var(--safe-r));bottom:calc(56px + var(--safe-b))}
 .ut-demob-who{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .ut-demob-who .ut-mono{font-size:8.5px;line-height:1.45;color:var(--graphite)}
 .ut-demob-text p{font-family:var(--serif);font-weight:300;font-size:17px;line-height:1.14;letter-spacing:-.015em}
@@ -557,18 +559,20 @@ p.ut-cam{cursor:default;opacity:.8}
 
 @media (min-width:900px) and (orientation:landscape){
   /* Wide: the card is always out, set beside the scene under the rope like a catalogue caption. */
-  .ut-demob{position:absolute;right:56px;bottom:28px;margin:0}
+  /* Above the bottom-right corner, where production pins the "Powered by Netlify" badge (~180 x 40 px). */
+  .ut-demob{position:absolute;right:56px;bottom:72px;margin:0}
   .ut-assist{position:static}
   .ut-demob.ut-bare{display:block}
   .ut-demob-chip,.ut-demob-close{display:none!important}
   .ut-demob-card{display:grid;position:static;max-width:400px;align-items:center;grid-template-columns:minmax(0,224px) auto;gap:18px;padding:0;background:none;color:inherit;box-shadow:none;
     text-align:right;animation:exposeType .6s ease-out both}
   .ut-demob.ut-bare .ut-demob-card{grid-template-columns:minmax(0,224px)}
+  .ut-demob.ut-open .ut-demob-card{position:static}
   .ut-demob-who{flex-direction:row-reverse}
   .ut-on-dark .ut-demob-who .ut-mono{color:var(--dimtext)}
   .ut-demob-text p{font-size:22px}
   .ut-demob .ut-qrcode{width:clamp(112px,17vh,148px);height:clamp(112px,17vh,148px);box-shadow:0 0 0 5px #F7F4EE,0 18px 30px -14px rgba(0,0,0,.7)}
-  .ut-has-demob .ut-ropeline{bottom:calc(clamp(112px,17vh,148px) + 96px)}
+  .ut-has-demob .ut-ropeline{bottom:calc(clamp(112px,17vh,148px) + 140px)}
   .ut-toast{top:104px;font-size:10.5px}
 }
 

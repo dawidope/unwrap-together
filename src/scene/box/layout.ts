@@ -6,14 +6,16 @@ export const BOX_YAW = 0.62
 /** Where the camera looks while the box is on the set. */
 export const BOX_CAMERA_TARGET: [number, number, number] = [0, 0.6, 0]
 
-/** The cardboard box under the paper. */
-export const BODY = { w: 1.27, h: 0.84 }
-/** Its lid, a little wider, sitting on a thin gap that light gets through. */
-export const LID = { w: 1.32, h: 0.24, gap: 0.012 }
+/** The cardboard box under the paper: open at the top, its rim up inside the lid. */
+export const BODY = { w: 1.27, h: 0.93, wall: 0.022 }
+/** Height at which the lid's skirt ends, leaving a thin gap that light gets through. */
+export const SEAM_Y = 0.84
+/** The lid: a shell a little wider than the box, its skirt down over the rim. */
+export const LID = { w: 1.32, h: 0.24, gap: 0.012, wall: 0.02 }
 /** The paper: a plain cuboid wrapped round box and lid. */
-export const HULL = { w: 1.332, h: BODY.h + LID.gap + LID.h + 0.006 }
+export const HULL = { w: 1.332, h: SEAM_Y + LID.gap + LID.h + 0.006 }
 /** Height of the gap under the lid, as `v` on a side face. */
-export const SEAM_V = (BODY.h + LID.gap / 2) / HULL.h
+export const SEAM_V = (SEAM_Y + LID.gap / 2) / HULL.h
 
 const HALF = HULL.w / 2
 

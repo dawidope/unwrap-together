@@ -89,6 +89,8 @@ export const sceneTheme = {
   fillLightColor: '#F1ECE4',
   /** Light from under the lid and from inside the piñata, 2700 K. */
   lidLight: '#FFD9A0',
+  /** The cardboard box under the wrapping: kraft, or bone where the paper itself is kraft. */
+  cardboard: { kraft: '#B48D5E', bone: '#E6DFD1' },
   /** Key, fill and softboxes all fall to this share while the gift is being opened. */
   dimTo: 0.58,
   /** Time the lights take to go down or come back, in seconds. */

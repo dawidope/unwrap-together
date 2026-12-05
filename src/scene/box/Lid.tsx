@@ -2,7 +2,6 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
   AdditiveBlending,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -17,10 +16,13 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { FLOOR_Y, NO_SHADOW_LAYER } from '../GroundShadow'
 import { sceneTheme } from '../theme'
-import { BODY, LID } from './layout'
+import { BODY, LID, SEAM_Y } from './layout'
 
-/** The lid comes to rest this far open, in radians. */
-const OPEN_ANGLE = 1.7
+/**
+ * The lid comes to rest this far open, in radians: just short of upright, so
+ * it stays inside a phone's frame and shows the camera its lit inside.
+ */
+const OPEN_ANGLE = 1.38
 /** The lid's spring: livelier than the UI's, so it visibly swings past and comes back. */
 const STIFFNESS = 150
 const DAMPING = 9
@@ -30,6 +32,10 @@ const RATTLE_SECONDS = 0.32
 const LIGHTS_UP_AFTER = 0.75
 /** The light inside, in scene-linear units: far above the bloom threshold. */
 const FLOOD = 11
+/** The light lies this far below the rim of the box. */
+const LIGHT_DEPTH = 0.1
+/** Inner faces are this much darker than the outside of the cardboard. */
+const INSIDE = 0.6
 const MOTES = 56
 
 /** What the scene tells the box from frame to frame. */
@@ -40,61 +46,121 @@ export type LidDrive = {
   open: boolean
 }
 
+/** What comes out of the box: a node, or a function of whether the lid has popped. */
+export type Reveal = ReactNode | ((opened: boolean) => ReactNode)
+
+function shaded(geometry: BufferGeometry, shade: number): BufferGeometry {
+  const colours = new Float32Array(geometry.attributes.position.count * 3).fill(shade)
+  return geometry.setAttribute('color', new BufferAttribute(colours, 3))
+}
+
+function merged(pieces: BufferGeometry[]): BufferGeometry {
+  const geometry = mergeGeometries(pieces)
+  for (const piece of pieces) piece.dispose()
+  return geometry
+}
+
 /**
- * The cardboard box under the paper: body, lid on a hinge at the back, and the
- * light inside it. `children` are mounted the moment the lid pops, at the
- * centre of the opening, in the box's own space.
+ * Four walls with a thickness, standing on y = 0 and open at the top: outer
+ * faces, a rim, and inner faces reaching `inner` down from the rim.
+ */
+function walls(w: number, h: number, wall: number, inner: number): BufferGeometry[] {
+  const pieces: BufferGeometry[] = []
+  for (let k = 0; k < 4; k++) {
+    const turn = (k * Math.PI) / 2
+    pieces.push(
+      shaded(new PlaneGeometry(w, h).translate(0, h / 2, w / 2).rotateY(turn), 1),
+      shaded(new PlaneGeometry(w, wall).rotateX(-Math.PI / 2).translate(0, h, w / 2 - wall / 2).rotateY(turn), 0.9),
+      shaded(new PlaneGeometry(w - 2 * wall, inner).rotateY(Math.PI).translate(0, h - inner / 2, w / 2 - wall).rotateY(turn), INSIDE),
+    )
+  }
+  return pieces
+}
+
+/**
+ * The cardboard box under the paper: an open body, a hollow lid on a hinge at
+ * the back, and the light inside. `children` are mounted from the start, kept
+ * small inside the closed box so that their shaders and textures are ready,
+ * and placed at the centre of the opening, in the box's own space, when the
+ * lid pops.
  */
 export function Lid(p: {
   drive: LidDrive
-  /** The box under bone paper is kraft; under kraft paper it is bone. */
   color: string
-  /** Mount with the lid already open (the room was past the reveal). */
+  /** Mount with the lid already open (the room was past the reveal). The three callbacks fire at once. */
   startOpen?: boolean
   onOpen(): void
   onLightsUp(): void
   onSettled(): void
-  children?: ReactNode
+  children?: Reveal
 }): JSX.Element {
   const size = useThree((s) => s.size)
   const hinge = useRef<Group>(null)
+  const slot = useRef<Group>(null)
   const lamp = useRef<PointLight>(null)
   const [opened, setOpened] = useState(p.startOpen ?? false)
   const calls = useRef(p)
   calls.current = p
 
   const parts = useMemo(() => {
-    const card = new MeshStandardMaterial({ color: p.color, roughness: 0.84 })
-    const body = new Mesh(new BoxGeometry(BODY.w, BODY.h, BODY.w), card)
-    body.position.y = BODY.h / 2
-    const lid = new Mesh(new BoxGeometry(LID.w, LID.h, LID.w), card)
-    lid.position.set(0, LID.h / 2, LID.w / 2)
+    const card = new MeshStandardMaterial({ roughness: 0.84, vertexColors: true })
 
-    // The light itself: the mouth of the box, and the strip seen through the gap.
-    const mouth = new PlaneGeometry(BODY.w - 0.05, BODY.w - 0.05).rotateX(-Math.PI / 2).translate(0, BODY.h + 0.002, 0)
-    const strip = new BoxGeometry(BODY.w - 0.012, LID.gap + 0.006, BODY.w - 0.012).translate(0, BODY.h + LID.gap / 2, 0)
+    // The body also has a bottom, for the ground shadow, which is taken from below.
+    const body = new Mesh(
+      merged([
+        ...walls(BODY.w, BODY.h, BODY.wall, LIGHT_DEPTH + 0.02),
+        shaded(new PlaneGeometry(BODY.w, BODY.w).rotateX(Math.PI / 2).translate(0, 0.001, 0), 1),
+      ]),
+      card,
+    )
+
+    // The lid is the same shape upside down, with a top; its hinge is the back edge of its skirt.
+    const inner = LID.w - 2 * LID.wall
+    const lid = new Mesh(
+      merged([
+        ...walls(LID.w, LID.h, LID.wall, LID.h - LID.wall).map((piece) => piece.rotateX(Math.PI).translate(0, LID.h, 0)),
+        shaded(new PlaneGeometry(LID.w, LID.w).rotateX(-Math.PI / 2).translate(0, LID.h, 0), 1),
+        shaded(new PlaneGeometry(inner, inner).rotateX(Math.PI / 2).translate(0, LID.h - LID.wall, 0), INSIDE),
+      ]).translate(0, 0, LID.w / 2),
+      card,
+    )
+
+    // The light itself: a sheet of it down inside the box, and a band round the box seen through the gap under the lid.
+    const sheet = BODY.w - 2 * BODY.wall
+    const band: BufferGeometry[] = []
+    for (let k = 0; k < 4; k++) {
+      band.push(
+        new PlaneGeometry(BODY.w + 0.006, LID.gap + 0.006)
+          .translate(0, SEAM_Y + LID.gap / 2, BODY.w / 2 + 0.003)
+          .rotateY((k * Math.PI) / 2),
+      )
+    }
     const light = new Mesh(
-      mergeGeometries([mouth, strip]),
+      merged([new PlaneGeometry(sheet, sheet).rotateX(-Math.PI / 2).translate(0, BODY.h - LIGHT_DEPTH, 0), ...band]),
       new ShaderMaterial({
-        uniforms: { uLight: { value: new Color(sceneTheme.lidLight) }, uPower: { value: 0 } },
+        uniforms: { uLight: { value: new Color(sceneTheme.lidLight) }, uPower: { value: 0 }, uBand: { value: 1 } },
         vertexShader: /* glsl */ `
+          uniform float uBand;
           varying vec2 vAt;
+          varying float vShare;
           void main() {
             vAt = position.xz / ${(BODY.w / 2).toFixed(3)};
+            // The band round the box is the light seen through the gap; with the lid off there is no gap.
+            vShare = position.y > ${(BODY.h - LIGHT_DEPTH + 0.005).toFixed(3)} ? uBand : 1.0;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }`,
         fragmentShader: /* glsl */ `
           uniform vec3 uLight;
           uniform float uPower;
           varying vec2 vAt;
+          varying float vShare;
           void main() {
+            if (vShare < 0.03) discard;
             float core = 1.0 - smoothstep(0.0, 1.2, length(vAt));
-            gl_FragColor = vec4(uLight * uPower * (0.5 + 0.5 * core), 1.0);
+            gl_FragColor = vec4(uLight * uPower * vShare * (0.5 + 0.5 * core), 1.0);
           }`,
       }),
     )
-    mouth.dispose()
-    strip.dispose()
 
     // Warm light on the floor around the box.
     const pool = new Mesh(
@@ -123,7 +189,8 @@ export function Lid(p: {
     )
     pool.position.y = FLOOR_Y + 0.003
 
-    // Dust in the light, rising out of the box.
+    // Dust in the light, rising out of the box. Drawn from the start (it gives
+    // off nothing before the pop), so its shader is not built on the pop.
     const seeds = new Float32Array(MOTES * 4)
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random()
     const dust = new BufferGeometry()
@@ -132,7 +199,7 @@ export function Lid(p: {
     const motes = new Points(
       dust,
       new ShaderMaterial({
-        uniforms: { uLight: { value: new Color(sceneTheme.lidLight) }, uAge: { value: 0 }, uSize: { value: 40 } },
+        uniforms: { uLight: { value: new Color(sceneTheme.lidLight) }, uAge: { value: -1 }, uSize: { value: 40 } },
         vertexShader: /* glsl */ `
           attribute vec4 aSeed;
           uniform float uAge;
@@ -141,7 +208,7 @@ export function Lid(p: {
           void main() {
             float t = uAge - aSeed.w * 1.4;
             float life = clamp(t / (1.6 + 1.6 * aSeed.z), 0.0, 1.0);
-            vec3 p = vec3((aSeed.x - 0.5) * ${(BODY.w * 0.8).toFixed(3)}, ${BODY.h.toFixed(3)}, (aSeed.y - 0.5) * ${(BODY.w * 0.8).toFixed(3)});
+            vec3 p = vec3((aSeed.x - 0.5) * ${(BODY.w * 0.8).toFixed(3)}, ${(BODY.h - LIGHT_DEPTH).toFixed(3)}, (aSeed.y - 0.5) * ${(BODY.w * 0.8).toFixed(3)});
             float rise = (1.0 - exp(-2.2 * max(t, 0.0))) * (0.5 + 0.9 * aSeed.z);
             p.y += rise;
             p.xz *= 1.0 + 0.5 * rise;
@@ -166,23 +233,32 @@ export function Lid(p: {
       }),
     )
     motes.frustumCulled = false
-    motes.visible = false
+    motes.visible = !p.startOpen
 
     for (const mesh of [light, pool, motes]) mesh.layers.set(NO_SHADOW_LAYER)
     return { card, body, lid, light, pool, motes }
-    // The colour is applied below, so a change of look does not rebuild the box.
+    // Built once; the colour is applied below.
   }, [])
 
   useEffect(() => void parts.card.color.set(p.color), [parts, p.color])
   useEffect(
     () => () => {
+      parts.card.dispose()
       for (const mesh of [parts.body, parts.lid, parts.light, parts.pool, parts.motes]) {
         mesh.geometry.dispose()
-        mesh.material.dispose()
+        if (mesh.material !== parts.card) mesh.material.dispose()
       }
     },
     [parts],
   )
+
+  // A screen that joins after the reveal still hears that it happened.
+  useEffect(() => {
+    if (!calls.current.startOpen) return
+    calls.current.onOpen()
+    calls.current.onLightsUp()
+    calls.current.onSettled()
+  }, [])
 
   const state = useMemo(
     () => ({
@@ -196,6 +272,7 @@ export function Lid(p: {
       lightsUp: p.startOpen ?? false,
       settled: p.startOpen ?? false,
     }),
+    // Read once, on mount.
     [],
   )
 
@@ -214,7 +291,7 @@ export function Lid(p: {
       rattle = 0.014 * k * Math.sin(s.since * 95)
       if (k >= 1) {
         s.popped = true
-        s.speed = 13
+        s.speed = 12
         setOpened(true)
         calls.current.onOpen()
       }
@@ -235,9 +312,15 @@ export function Lid(p: {
         s.settled = true
         calls.current.onSettled()
       }
-      parts.motes.visible = after < 6 && !p.startOpen
+      if (after > 6) parts.motes.visible = false
       parts.motes.material.uniforms.uAge.value = after
       parts.motes.material.uniforms.uSize.value = size.height * 0.085
+    }
+
+    // What comes out of the box waits inside it, too small to see, until the lid goes.
+    if (slot.current) {
+      slot.current.position.y = s.popped ? BODY.h - LIGHT_DEPTH : BODY.h * 0.4
+      slot.current.scale.setScalar(s.popped ? 1 : 0.01)
     }
 
     const surge = s.since >= 0 && !s.popped ? s.since / RATTLE_SECONDS : 0
@@ -245,12 +328,14 @@ export function Lid(p: {
     const flicker = 1 + 0.04 * Math.sin(s.since * 11.3) + 0.03 * Math.sin(s.since * 6.1 + 1)
 
     hinge.current.rotation.x = -(s.angle + rattle)
-    hinge.current.position.y = BODY.h + LID.gap + Math.abs(rattle) * 0.6
+    hinge.current.position.y = SEAM_Y + LID.gap + Math.abs(rattle) * 0.6
     parts.light.material.uniforms.uPower.value = (s.leak * s.leak * 6 + s.flood * FLOOD) * flicker
+    parts.light.material.uniforms.uBand.value = 1 - s.flood
     parts.pool.material.uniforms.uPower.value = (0.1 * s.leak + 0.5 * s.flood) * flicker
     if (lamp.current) {
-      // Inside the box until the lid goes, so it cannot light the paper from above.
-      lamp.current.position.y = BODY.h - 0.12 + 0.45 * s.flood
+      // Down in the box until the lid goes, so it cannot light the paper from above;
+      // then it rises into the opening and lights the inside of the lid.
+      lamp.current.position.y = BODY.h - 0.3 + 0.5 * s.flood
       lamp.current.intensity = 3.2 * s.flood * flicker
     }
   })
@@ -258,14 +343,16 @@ export function Lid(p: {
   return (
     <>
       <primitive object={parts.body} />
-      <group ref={hinge} position={[0, BODY.h + LID.gap, -LID.w / 2]}>
+      <group ref={hinge} position={[0, SEAM_Y + LID.gap, -LID.w / 2]}>
         <primitive object={parts.lid} />
       </group>
       <primitive object={parts.light} />
       <primitive object={parts.pool} />
       <primitive object={parts.motes} />
       <pointLight ref={lamp} color={sceneTheme.lidLight} intensity={0} distance={5} decay={2} />
-      {opened && <group position={[0, BODY.h, 0]}>{p.children}</group>}
+      <group ref={slot} position={[0, BODY.h * 0.4, 0]} scale={0.01}>
+        {typeof p.children === 'function' ? p.children(opened) : p.children}
+      </group>
     </>
   )
 }

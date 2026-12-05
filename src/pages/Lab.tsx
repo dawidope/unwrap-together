@@ -257,10 +257,11 @@ function DrawCalls({ out }: { out: RefObject<HTMLSpanElement | null> }) {
   // Runs before anything is drawn: what has piled up since is the previous frame.
   useFrame(() => {
     const { calls, triangles } = gl.info.render
+    const programs = gl.info.programs?.length ?? 0
     gl.info.reset()
     if (out.current && performance.now() - shown.current > 500) {
       shown.current = performance.now()
-      out.current.textContent = `${calls} (${Math.round(triangles / 1000)}k triangles)`
+      out.current.textContent = `${calls} (${Math.round(triangles / 1000)}k triangles, ${programs} programs)`
     }
   }, -100)
 
@@ -285,6 +286,8 @@ function BoxLab() {
   const calls = useRef<HTMLSpanElement>(null)
   const tier = getQualityTier()
   const room = useRef({ mine: 0, theirs: 0, bothSince: 0, peeled: new Set<number>(), fake, phase, role })
+  const peeling = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  useEffect(() => () => clearInterval(peeling.current), [])
   room.current.fake = fake
   room.current.phase = phase
   room.current.role = role
@@ -333,15 +336,17 @@ function BoxLab() {
     })
     const need = Math.ceil(TILE_COUNT * PEEL_REVEAL_RATIO) - room.current.peeled.size
     let at = 0
-    const timer = setInterval(() => {
+    clearInterval(peeling.current)
+    peeling.current = setInterval(() => {
       const tiles = order.slice(at, Math.min(at + 3, need))
       at += 3
-      if (!tiles.length) return clearInterval(timer)
+      if (!tiles.length) return clearInterval(peeling.current)
       roomEvents.emit({ t: 'peel', tiles })
       peeled(tiles)
     }, 30)
   }
   const reset = () => {
+    clearInterval(peeling.current)
     room.current = { ...room.current, mine: 0, theirs: 0, bothSince: 0, peeled: new Set() }
     setCount(0)
     setPhase('together')
@@ -370,7 +375,7 @@ function BoxLab() {
           }}
           onLidOpen={() => setLast('lid open')}
           onRevealDone={() => setLast('reveal done')}
-          reveal={<PolaroidStandIn />}
+          reveal={(opened) => <PolaroidStandIn opened={opened} />}
         >
           <Stats />
           <DrawCalls out={calls} />
@@ -421,18 +426,19 @@ function BoxLab() {
 }
 
 /** Stands where the polaroid will: a card that rises out of the box when the lid pops. */
-function PolaroidStandIn() {
+function PolaroidStandIn({ opened }: { opened: boolean }) {
   const card = useRef<Mesh>(null)
-  const rise = useRef({ y: -0.45, speed: 0 })
+  const rise = useRef({ y: -0.4, speed: 0 })
   useFrame((_, delta) => {
     const dt = Math.min(delta, 1 / 30)
     const r = rise.current
-    r.speed += (60 * (0.42 - r.y) - 9 * r.speed) * dt
+    if (!opened) return
+    r.speed += (60 * (0.5 - r.y) - 9 * r.speed) * dt
     r.y += r.speed * dt
     if (card.current) card.current.position.y = r.y
   })
   return (
-    <mesh ref={card} rotation-z={-0.05}>
+    <mesh ref={card} position-y={-0.4} rotation-z={-0.05}>
       <boxGeometry args={[0.56, 0.68, 0.012]} />
       <meshStandardMaterial color="#F7F4EE" roughness={0.6} />
     </mesh>

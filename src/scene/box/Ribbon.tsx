@@ -7,6 +7,7 @@ import {
   DynamicDrawUsage,
   Mesh,
   MeshPhysicalMaterial,
+  MeshStandardMaterial,
   Vector3,
 } from 'three'
 import { noiseGlsl, patchStandard } from '../pinata/glsl'
@@ -34,7 +35,7 @@ const s3 = new Vector3()
 const n3 = new Vector3()
 
 export type RibbonRig = {
-  mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>
+  mesh: Mesh<BufferGeometry, MeshStandardMaterial>
   /** How hard the two ends are pulled, 0..1: the bow tightens with it. */
   tension: number
   readonly released: boolean
@@ -52,8 +53,9 @@ export type RibbonRig = {
 /**
  * The ribbon: two bands tied round the box, a bow of two loops on top, and
  * two loose tails. One mesh; its points are moved on the CPU every frame.
+ * On the low tier the satin is a plain glossy material, without the sheen layer.
  */
-export function createRibbon(color: string): RibbonRig {
+export function createRibbon(color: string, low = false): RibbonRig {
   // The width of the bow runs across the screen; "front" is towards the camera.
   const right = new Vector3(1, 0, 0).applyAxisAngle(Y, -BOX_YAW)
   const front = new Vector3(0, 0, 1).applyAxisAngle(Y, -BOX_YAW)
@@ -124,16 +126,18 @@ export function createRibbon(color: string): RibbonRig {
 
   // Satin: AgX lifts a lit red towards orange, so the cloth itself is darker than the swatch.
   const cloth = new Color(color)
-  const material = new MeshPhysicalMaterial({
-    color: cloth.clone().multiplyScalar(0.66),
-    roughness: 0.4,
-    sheen: 1,
-    sheenRoughness: 0.35,
-    sheenColor: cloth.clone().lerp(new Color('#ffffff'), 0.35),
-    side: DoubleSide,
-  })
+  const material = low
+    ? new MeshStandardMaterial({ color: cloth.clone().multiplyScalar(0.72), roughness: 0.34, side: DoubleSide })
+    : new MeshPhysicalMaterial({
+        color: cloth.clone().multiplyScalar(0.66),
+        roughness: 0.4,
+        sheen: 1,
+        sheenRoughness: 0.35,
+        sheenColor: cloth.clone().lerp(new Color('#ffffff'), 0.35),
+        side: DoubleSide,
+      })
   patchStandard(material, {
-    key: 'box-ribbon',
+    key: low ? 'box-ribbon-low' : 'box-ribbon',
     uniforms: {},
     vertexPars: 'varying vec2 vRib;',
     vertexEnd: 'vRib = uv;',

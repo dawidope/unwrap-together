@@ -16,7 +16,11 @@ export type Rings = {
   dispose(): void
 }
 
-/** The two hands on the gift, as thin rings that always face the screen. One draw call. */
+/**
+ * The two hands on the gift, as thin rings that always face the screen. One
+ * draw call, drawn even while both are invisible, so that its shader exists
+ * before the first hand shows.
+ */
 export function createRings(): Rings {
   const centre = new Float32Array(2 * 4 * 3)
   const corner = new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1])
@@ -92,7 +96,6 @@ export function createRings(): Rings {
         for (let v = 0; v < 4; v++) tint[(ring * 4 + v) * 4 + 3] = shown[ring]
         aTint.needsUpdate = true
       }
-      mesh.visible = shown[0] > 0 || shown[1] > 0
     },
     dispose() {
       geometry.dispose()

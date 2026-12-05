@@ -255,7 +255,8 @@ export function GiftLive(p: {
       <div className="ut-gift-ui">
         <header className={inFilm ? 'ut-gift-top ut-off' : 'ut-gift-top'}>
           <div className="ut-gift-bar">
-            <h1 className="ut-slate">For {gift.to}, from {gift.from}</h1>
+            {/* A phone that took the elf's end of a demo is not the one the gift is for. */}
+            <h1 className="ut-slate">{demo && you === 'giver' ? 'You’re the elf now' : `For ${gift.to}, from ${gift.from}`}</h1>
             <div className="ut-gift-tools">
               {!p.online && <span className="ut-mono" role="status">Reconnecting…</span>}
               {live && you !== 'spectator' && <CameraToggle on={camera.on} denied={camera.denied} onChange={camera.toggle} />}
@@ -307,7 +308,7 @@ export function GiftLive(p: {
               </div>
             )}
             {gift.mode === 'pinata' ? (
-              <HudPinata ref={hud} role={you} phase={hudPhase} waitingFor={missing} from={names.from} to={names.to} {...pinata} />
+              <HudPinata ref={hud} role={you} phase={hudPhase} waitingFor={missing} from={names.from} to={names.to} demo={demo} {...pinata} />
             ) : (
               <HudBox role={you} phase={hudPhase} waitingFor={missing} from={names.from} to={names.to} />
             )}

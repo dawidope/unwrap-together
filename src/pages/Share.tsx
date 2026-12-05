@@ -56,8 +56,10 @@ export function Share(p: {
   }
 
   const label = (which: 'tag' | 'share' | 'key', idle: string) => (flash?.which === which ? flash.text : idle)
+  // The giver holds the ribbon of a box, and the rope of a piñata.
+  const end = p.mode === 'pinata' ? 'rope' : 'ribbon'
   const mail = `mailto:?subject=${encodeURIComponent(`My link for ${p.to}’s gift`)}&body=${encodeURIComponent(
-    `Keep this one to yourself. It is your end of the ribbon:\n${giverLink}\n\nThe link for ${p.to}:\n${recipientLink}\n`)}`
+    `Keep this one to yourself. It is your end of the ${end}:\n${giverLink}\n\nThe link for ${p.to}:\n${recipientLink}\n`)}`
 
   return (
     <div className="ut-desk-col">
@@ -88,7 +90,7 @@ export function Share(p: {
 
       <section className="ut-keycard" aria-label="Your own link">
         <span className="ut-lab ut-mono">Yours · keep it secret</span>
-        <h4>Your end of the ribbon</h4>
+        <h4>Your end of the {end}</h4>
         <div className="ut-url" aria-hidden="true">…/g/{p.id}?k=••••••••••</div>
         <p>This link is you. Don’t forward it. We’ve saved it on this device.</p>
         <div className="ut-row">

@@ -26,6 +26,8 @@ export function HudPinata(p: {
   waitingFor?: string
   from: string
   to: string
+  /** A demo: the giver is a phone standing in for the elf, and the one swinging has no name, only another screen. */
+  demo?: boolean
   damage: number
   hits: number
   hp: number
@@ -54,7 +56,7 @@ export function HudPinata(p: {
       : giver ? 'Hold the rope.' : swinger ? 'Swing.' : 'Watch.'
   const hint = p.phase === 'together'
     ? 'The star is yours in a moment'
-    : giver ? `Lift it as ${p.to} swings. Not every time.` : swinger ? 'Swipe across the star' : `${p.to} swings · ${p.from} holds the rope`
+    : giver ? `Lift it as ${p.demo ? 'they swing on the other screen' : `${p.to} swings`}. Not every time.` : swinger ? 'Swipe across the star' : `${p.to} swings · ${p.from} holds the rope`
 
   return (
     <>

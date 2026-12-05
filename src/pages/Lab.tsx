@@ -167,6 +167,7 @@ function PinataLab() {
   const fps = useRef<HTMLSpanElement>(null)
   const lastSeed = useRef<number | null>(null)
   const [long, setLong] = useState(false)
+  const [longNote, setLongNote] = useState(false)
   const photoUrl = useLabPhoto()
   const tier = getQualityTier()
 
@@ -231,7 +232,7 @@ function PinataLab() {
             photoUrl,
             message: long ? LONG_MESSAGE : 'It’s the red one from the shop window. You only pretended not to look.',
             from: 'Grandma x',
-            note: 'Look in the garage.',
+            note: longNote ? LONG_NOTE : 'Look in the garage.',
           }}
         >
           <Stats />
@@ -253,6 +254,9 @@ function PinataLab() {
         <button onClick={again}>Same seed</button>
         <label>
           <input type="checkbox" checked={long} onChange={(e) => setLong(e.target.checked)} /> 280-char message
+        </label>
+        <label>
+          <input type="checkbox" checked={longNote} onChange={(e) => setLongNote(e.target.checked)} /> 120-char note
         </label>
         <span>
           damage <b>{total}</b> / {PINATA_HP}
@@ -330,6 +334,10 @@ function DrawCalls({ out, fps }: { out: RefObject<HTMLSpanElement | null>; fps?:
 
   return null
 }
+
+/** 120 characters: the longest note the API takes. */
+const LONG_NOTE =
+  'Look in the garage, behind the paint tins on the top shelf. Bring a torch and do not, whatever you do, tell your father.'
 
 const LONG_MESSAGE =
   'It’s the red one from the shop window, the one you stood in front of for ten whole minutes in October and then told me was far too much. You only pretended not to look. I went back the next morning before you could change your mind. Wear it on the first cold day, and think of me. All my love.'

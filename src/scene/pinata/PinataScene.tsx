@@ -20,7 +20,8 @@ export function PinataScene(p: PinataProps & { children?: ReactNode }): JSX.Elem
   const [dolly, setDolly] = useState(1)
   const [aim, setAim] = useState<Vec3>(PINATA_CAMERA_TARGET)
   const [lit, setLit] = useState(false)
-  const target = useEasedTarget(aim, sceneTheme.dollySeconds)
+  const [snap, setSnap] = useState(false)
+  const target = useEasedTarget(aim, snap ? 0 : sceneTheme.dollySeconds)
   const { children, ...pinata } = p
   return (
     <Stage set="evening" dim={p.interactive && !lit ? 1 : 0} cameraTarget={target} dolly={dolly}>
@@ -31,8 +32,12 @@ export function PinataScene(p: PinataProps & { children?: ReactNode }): JSX.Elem
           p.onSlowMo?.(active)
         }}
         onRevealCamera={(view) => {
+          // Reduced motion: a cut, not a move. The Stage always eases `dolly`,
+          // so that keeps its value and only the aim changes.
+          setSnap(view.snap)
           setAim(view.target)
-          setDolly(view.dolly)
+          // (Unless the gift would not fit at this distance: then it has to.)
+          if (!view.snap || view.dolly > 1) setDolly(view.dolly)
           p.onRevealCamera?.(view)
         }}
         onRevealLights={() => {
@@ -48,7 +53,7 @@ export function PinataScene(p: PinataProps & { children?: ReactNode }): JSX.Elem
 /**
  * The Stage eases `dolly` but takes a new `cameraTarget` at once. This moves
  * the target there over about `seconds`, at the same pace as the dolly, and
- * only renders while it is moving.
+ * only renders while it is moving. With `seconds` 0 it goes there at once.
  */
 function useEasedTarget(goal: Vec3, seconds: number): Vec3 {
   const [at, setAt] = useState<Vec3>(goal)
@@ -63,7 +68,7 @@ function useEasedTarget(goal: Vec3, seconds: number): Vec3 {
       before = time
       const [x, y, z] = now.current
       // The same curve as the Stage's own easing: most of the way in `seconds`.
-      const k = 1 - Math.exp((-4.6 / seconds) * dt)
+      const k = seconds > 0 ? 1 - Math.exp((-4.6 / seconds) * dt) : 1
       const next: Vec3 = [x + (gx - x) * k, y + (gy - y) * k, z + (gz - z) * k]
       const left = Math.hypot(gx - next[0], gy - next[1], gz - next[2])
       now.current = left < 0.002 ? [gx, gy, gz] : next

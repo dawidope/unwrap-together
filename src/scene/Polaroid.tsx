@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { CanvasTexture, MathUtils, SRGBColorSpace, TextureLoader, type Group, type MeshStandardMaterial, type Texture } from 'three'
 import { sfx } from '../audio/sfx'
 import { BORDER, PHOTO, PRINT_W, drawPrint, drawSlip, whenFacesReady } from './polaroidArt'
+import { PRINT_LEAN, SLIP_LEAN, polaroidView, slipFront, type View } from './polaroidView'
 import { getQualityTier } from './quality'
 import { timeScale } from './slowmo'
 import { FLOOR_Y } from './Stage'
@@ -38,24 +39,9 @@ type Fall = {
  * The print stands on its lower edge and leans back, as a photograph propped
  * on a studio floor: laid flat it could not be read from the camera's height.
  */
-const PRINT_FALL: Fall = { x: 0.04, z: 0, lean: 15 * DEG, roll: -2.6 * DEG, yaw: 3 * DEG, from: 3.5, seconds: 2.6, sway: 0.34, swings: 1.6, phase: 0.6 }
+const PRINT_FALL: Fall = { x: 0.04, z: 0, lean: PRINT_LEAN, roll: -2.6 * DEG, yaw: 3 * DEG, from: 3.5, seconds: 2.6, sway: 0.34, swings: 1.6, phase: 0.6 }
 /** The slip's own fall; where it lands depends on the shape of the picture (`slipFall`). */
 const SLIP_FALL: Fall = { x: 0, z: 0, lean: 0, roll: -5 * DEG, yaw: 8 * DEG, from: 3.3, seconds: 2.5, sway: 0.3, swings: 2.1, phase: 2.4 }
-
-/** The Stage's camera looks down on the floor at this angle. */
-const CAMERA_ELEVATION = 15 * DEG
-
-/**
- * Where the camera should look, and how close it should stand, to read the
- * gift once it has landed: the middle of the print, with the print and the
- * slip inside the Stage's free band. The owner of the Stage eases to it when
- * the polaroid starts to fall. A tall picture is as wide as a phone, so the
- * camera can stand closer.
- */
-export function polaroidView(aspect: number): { target: [number, number, number]; dolly: number } {
-  // Tall: the slip lies under the print, so the middle of the two is lower.
-  return aspect < 1 ? { target: [0, 0.8, -0.22], dolly: 0.84 } : { target: [0, 0.92, -0.22], dolly: 0.9 }
-}
 
 /**
  * Where the slip comes to rest. In a wide picture it stands beside the
@@ -68,13 +54,7 @@ function slipFall(portrait: boolean, width: number, height: number): Fall {
   if (!portrait) {
     return { ...SLIP_FALL, x: left - 0.14 - width / 2, z: PRINT_FALL.z + 0.12, lean: 20 * DEG, yaw: 10 * DEG }
   }
-  const lean = 58 * DEG
-  const clear = 0.03
-  const z =
-    PRINT_FALL.z +
-    height * Math.sin(lean) +
-    (height * Math.cos(lean) * Math.cos(CAMERA_ELEVATION) + clear) / Math.sin(CAMERA_ELEVATION)
-  return { ...SLIP_FALL, x: left - 0.04 + width / 2, z, lean, yaw: 4 * DEG }
+  return { ...SLIP_FALL, x: left - 0.04 + width / 2, z: PRINT_FALL.z + slipFront(height), lean: SLIP_LEAN, yaw: 4 * DEG }
 }
 /** The slip leaves a little after the print. */
 const SLIP_AFTER = 0.5
@@ -183,6 +163,8 @@ function usePrinted(canvas: HTMLCanvasElement | null): CanvasTexture | null {
  *
  * Draw it inside a `Stage`. While `hold` is set it waits out of sight, with
  * its textures and shaders made ready; it starts to fall when `hold` clears.
+ * `framing` is called as it starts to fall, with the camera view that holds
+ * the print and the slip inside the Stage's free band once they have landed.
  * `settling` is called just before it touches down, which is when the lights
  * should come back up. `quick` is for reduced motion.
  */
@@ -194,6 +176,7 @@ export function Polaroid(p: {
   landed(): void
   hold?: boolean
   quick?: boolean
+  framing?(view: View): void
   settling?(): void
 }): JSX.Element {
   const density = getQualityTier() === 'high' ? 5 : 4
@@ -227,7 +210,8 @@ export function Polaroid(p: {
 
   const props = useRef(p)
   props.current = p
-  const state = useMemo(() => ({ t: 0, settling: false, thumped: false, landed: false }), [])
+  const state = useMemo(() => ({ t: 0, framed: false, settling: false, thumped: false, landed: false }), [])
+  const canvas = useThree((s) => s.size)
 
   useFrame((_, delta) => {
     const now = props.current
@@ -254,6 +238,17 @@ export function Polaroid(p: {
     }
 
     if (now.hold) return
+    if (!state.framed) {
+      state.framed = true
+      now.framing?.(
+        polaroidView({
+          width: canvas.width,
+          height: canvas.height,
+          printHeight: height,
+          slipFront: slip && portrait ? slipTo.z - PRINT_FALL.z : 0,
+        }),
+      )
+    }
     if (!state.settling && t >= seconds - 0.45) {
       state.settling = true
       now.settling?.()

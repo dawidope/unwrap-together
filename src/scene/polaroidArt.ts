@@ -19,6 +19,8 @@ const GAP = 11
 const FOOT = 14
 /** The message is cut to this many characters (the create form allows no more). */
 export const MESSAGE_MAX = 280
+/** And the note to this many. */
+export const NOTE_MAX = 120
 /** Handwriting sizes to try, largest first; the first that fits `ROOM` px of height wins. */
 const SIZES = [23, 21, 19, 17, 15.5]
 const ROOM = 92
@@ -148,9 +150,16 @@ export type SlipArt = { canvas: HTMLCanvasElement; width: number; height: number
 export function drawSlip(o: { note: string; density: number }): SlipArt {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')!
-  const size = 23
-  ctx.font = `${size}px ${HAND}`
-  const lines = wrapLines(o.note.trim().slice(0, 140), 170, (t) => ctx.measureText(t).width).slice(0, 4)
+  // A long note is written smaller, so the slip stays a slip. Nothing is cut:
+  // at the smallest size the slip grows as tall as the words need.
+  let size = 23
+  let lines: string[] = []
+  for (const s of [23, 20, 17]) {
+    size = s
+    ctx.font = `${s}px ${HAND}`
+    lines = wrapLines(o.note.trim().slice(0, NOTE_MAX), 170, (t) => ctx.measureText(t).width)
+    if (lines.length <= 3) break
+  }
   const widest = Math.max(40, ...lines.map((l) => ctx.measureText(l).width))
   const width = Math.ceil(widest + 28)
   const height = Math.ceil(7 + 11 + lines.length * size + 5)

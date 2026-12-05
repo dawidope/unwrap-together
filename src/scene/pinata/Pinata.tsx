@@ -6,7 +6,7 @@ import { mulberry32 } from '../../../shared/rng'
 import { PINATA_HP, clamp01, clampUnit } from '../../../shared/rules'
 import { sfx } from '../../audio/sfx'
 import { roomEvents, type RoomEvent } from '../../net/events'
-import { Polaroid, polaroidView } from '../Polaroid'
+import { Polaroid } from '../Polaroid'
 import { getQualityTier } from '../quality'
 import { playSlowMo, resetTimeScale, timeScale } from '../slowmo'
 import { FLOOR_Y } from '../Stage'
@@ -68,11 +68,13 @@ export type PinataProps = {
    */
   onSlowMo?(active: boolean): void
   /**
-   * The polaroid starts to fall: ease the camera to `target` and `dolly`
-   * (the Stage's `cameraTarget` and `dolly`), which frame the print and the
-   * note where they land. Also called with reduced motion.
+   * The polaroid starts to fall: move the camera to `target` and `dolly`
+   * (the Stage's `cameraTarget` and `dolly`), which hold the print and the
+   * note inside the free band where they land. Ease there, unless `snap` is
+   * set (reduced motion): then cut to the target at once. Not called without
+   * a `gift`.
    */
-  onRevealCamera?(view: { target: [number, number, number]; dolly: number }): void
+  onRevealCamera?(view: { target: [number, number, number]; dolly: number; snap: boolean }): void
   /** The polaroid is about to touch down: bring the lights back up (Stage `dim` to 0). */
   onRevealLights?(): void
   /** Overrides the `prefers-reduced-motion` setting of the device (the lab's `?rm=1`). */
@@ -312,7 +314,6 @@ export function Pinata(p: PinataProps): JSX.Element {
       if (!state.falling && state.burstAge >= fallAt) {
         state.falling = true
         setPhase('fall')
-        props.current.onRevealCamera?.(polaroidView(view.current.width / view.current.height))
       }
       // With nothing to land, the beats still come, when the polaroid's would have.
       if (!props.current.gift) {
@@ -398,6 +399,7 @@ export function Pinata(p: PinataProps): JSX.Element {
           {...p.gift}
           hold={phase === 'whole' || phase === 'burst'}
           quick={state.quick}
+          framing={(v) => props.current.onRevealCamera?.({ ...v, snap: state.quick })}
           settling={revealLights}
           landed={burstDone}
         />

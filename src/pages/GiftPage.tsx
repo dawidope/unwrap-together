@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { clientId, giverKeyFor, rememberGiverKey, resolveSeat } from '../net/identity'
 import { useRoom } from '../net/store'
 import { GiftLive } from './gift/GiftLive'
@@ -30,11 +30,27 @@ function GiftVisit({ id, urlKey, asRecipient, demo }: { id: string; urlKey: stri
   const { status, you, gift, room, error } = useRoom()
   // The store is shared: until our own welcome is in, what it holds may be the last gift's.
   const here = gift?.id === id && room?.giftId === id
+  const navigate = useNavigate()
 
-  // The key came by link and the room took it: keep it, so this device stays the giver.
+  // The key came by link and the room took it: keep it, so this device stays the giver. Once it is
+  // kept, it comes out of the address bar, so sharing or copying this page never hands it on. The
+  // seat stays as it is: the remembered key is the same key and the client id is the tab's, so the
+  // room line is not redialled.
   useEffect(() => {
-    if (here && you === 'giver' && urlKey) rememberGiverKey(id, urlKey)
-  }, [here, you, urlKey, id])
+    if (!here || you !== 'giver' || !urlKey) return
+    let kept = false
+    try {
+      rememberGiverKey(id, urlKey)
+      kept = giverKeyFor(id, null) === urlKey
+    } catch {
+      // Storage is blocked: the link in the address bar is this device's only copy of the key.
+    }
+    if (!kept) return
+    const params = new URLSearchParams(window.location.search)
+    params.delete('k')
+    const search = params.toString()
+    navigate({ pathname: `/g/${id}`, search: search ? `?${search}` : '', hash: window.location.hash }, { replace: true })
+  }, [here, you, urlKey, id, navigate])
 
   if (error === 'not_found') return <NotFound />
   if (!here || !gift || !room) {

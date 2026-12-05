@@ -4,6 +4,16 @@ import type { LookId, Mode } from '../../shared/protocol'
 import { PresenceLine } from '../ui/PresenceLine'
 import { BoxArt, PinataArt } from '../ui/SetArt'
 import { copyText } from '../lib/copyText'
+import { giverKeyFor } from '../net/identity'
+
+/** Where "Go and wait" leads: the plain gift link when this device keeps the key, so the key never shows in the address bar. */
+function waitingRoom(p: { id: string; giverKey: string; recipientUrl: string; giverUrl: string }): string {
+  try {
+    return giverKeyFor(p.id, null) === p.giverKey ? p.recipientUrl : p.giverUrl
+  } catch {
+    return p.giverUrl
+  }
+}
 
 /**
  * The second state of /new (the giver key is already remembered by the time this renders): two links that must never be confused, so they are two objects.
@@ -92,7 +102,7 @@ export function Share(p: {
       </div>
 
       <div className="ut-grow ut-form-gap" />
-      <Link className="ut-btn ut-btn-ink" to={p.giverUrl}><span>Go and wait for {p.to}</span><span className="ut-arrow">→</span></Link>
+      <Link className="ut-btn ut-btn-ink" to={waitingRoom(p)}><span>Go and wait for {p.to}</span><span className="ut-arrow">→</span></Link>
       {p.onWrapAnother && (
         <button type="button" className="ut-textlink ut-mono ut-share-again" onClick={p.onWrapAnother}><span>Wrap another gift</span></button>
       )}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Role, RoomState } from '../../../shared/protocol'
-import { TILE_COUNT } from '../../../shared/rules'
 import { getReaction } from '../../lib/api'
 import { roomEvents } from '../../net/events'
+import { useLive } from './liveStore'
 
 /** How broken the star is: the room's count when we joined, then every hit as it lands. */
 export function usePinataProgress(room: RoomState): { damage: number; hits: number; hp: number } {
@@ -28,28 +28,27 @@ export function usePinataProgress(room: RoomState): { damage: number; hits: numb
 const PULL_STALE_MS = 450
 
 /**
- * The box as the HUD sees it: how hard each end of the ribbon is pulled right
- * now, and how much of the paper is off. `pulled` and `peeledMore` are for
- * this screen's own hands, which the room does not echo back.
+ * Keeps the live store's picture of the box: how hard each end of the ribbon
+ * is pulled right now, and how many tiles are off. `pulled` and `peeledMore`
+ * are for this screen's own hands, which the room does not echo back. Nothing
+ * here is page state: a pull or a tear renders the HUD and the gauge only.
  */
 export function useBoxProgress(room: RoomState, you: Role) {
-  const [pull, setPull] = useState({ giver: room.ribbon.giver, recipient: room.ribbon.recipient })
-  const [peeled, setPeeled] = useState(room.peeled.length)
   const timers = useRef<{ giver?: ReturnType<typeof setTimeout>; recipient?: ReturnType<typeof setTimeout> }>({})
 
   const note = useCallback((role: 'giver' | 'recipient', amount: number) => {
-    setPull((p) => (p[role] === amount ? p : { ...p, [role]: amount }))
+    const set = (value: number) =>
+      useLive.setState((s) => (s.pull[role] === value ? s : { pull: { ...s.pull, [role]: value } }))
+    set(amount)
     clearTimeout(timers.current[role])
-    if (amount > 0) {
-      timers.current[role] = setTimeout(() => setPull((p) => ({ ...p, [role]: 0 })), PULL_STALE_MS)
-    }
+    if (amount > 0) timers.current[role] = setTimeout(() => set(0), PULL_STALE_MS)
   }, [])
 
   useEffect(() => {
     const held = timers.current
     const off = roomEvents.on((e) => {
       if (e.t === 'pull' && e.role !== 'spectator') note(e.role, e.amount)
-      else if (e.t === 'peel') setPeeled((n) => n + e.tiles.length)
+      else if (e.t === 'peel') useLive.setState((s) => ({ peeled: s.peeled + e.tiles.length }))
     })
     return () => {
       off()
@@ -58,14 +57,15 @@ export function useBoxProgress(room: RoomState, you: Role) {
     }
   }, [note])
 
+  // A fresh state from the room (a rejoin, a new phase) can only know more than we do.
   useEffect(() => {
-    setPeeled((n) => Math.max(n, room.peeled.length))
+    useLive.setState((s) => ({ peeled: Math.max(s.peeled, room.peeled.length) }))
   }, [room.peeled.length])
 
   const pulled = useCallback((amount: number) => you !== 'spectator' && note(you, amount), [you, note])
-  const peeledMore = useCallback((tiles: number[]) => setPeeled((n) => n + tiles.length), [])
+  const peeledMore = useCallback((tiles: number[]) => useLive.setState((s) => ({ peeled: s.peeled + tiles.length })), [])
 
-  return { pull, peeled: Math.min(1, peeled / TILE_COUNT), pulled, peeledMore }
+  return { pulled, peeledMore }
 }
 
 const CLIP_EVERY_MS = 5000

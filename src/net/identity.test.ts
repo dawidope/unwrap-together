@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { clientId, rememberGiverKey, giverKeyFor } from './identity'
+import { clientId, rememberGiverKey, giverKeyFor, resolveSeat } from './identity'
 
 function memStore(): Storage {
   const m = new Map<string, string>()
@@ -41,5 +41,30 @@ describe('identity', () => {
     expect(giverKeyFor('g1', null, s)).toBe('stored')
     expect(giverKeyFor('g1', 'fromUrl', s)).toBe('fromUrl')
     expect(giverKeyFor('g2', null, s)).toBeUndefined()
+  })
+})
+
+describe('resolveSeat', () => {
+  it('takes the key from the link first, then the remembered one', () => {
+    expect(resolveSeat({ urlKey: 'url', remembered: 'kept', asRecipient: false })).toEqual({ giverKey: 'url', clientIdVariant: 'main' })
+    expect(resolveSeat({ urlKey: null, remembered: 'kept', asRecipient: false })).toEqual({ giverKey: 'kept', clientIdVariant: 'main' })
+    expect(resolveSeat({ urlKey: null, remembered: null, asRecipient: false })).toEqual({ giverKey: undefined, clientIdVariant: 'main' })
+  })
+
+  it('as=recipient never yields a giver key and speaks with the second identity', () => {
+    for (const urlKey of ['url', null]) {
+      for (const remembered of ['kept', null]) {
+        expect(resolveSeat({ urlKey, remembered, asRecipient: true })).toEqual({ giverKey: undefined, clientIdVariant: 'recipient' })
+      }
+    }
+  })
+
+  it('the two identities of one tab differ and are stable', () => {
+    const s = memStore()
+    const main = clientId(s)
+    const other = clientId(s, 'recipient')
+    expect(other).not.toBe(main)
+    expect(clientId(s, 'recipient')).toBe(other)
+    expect(clientId(s)).toBe(main)
   })
 })

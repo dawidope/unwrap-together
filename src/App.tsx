@@ -15,12 +15,29 @@ const LabPage = lazy(() => import('./pages/LabPage'))
 // Sounds stretch with the slow motion of the scene.
 setTimeScaleSource(() => timeScale.value)
 
-/** Browsers keep audio shut until the first touch; the first one anywhere opens it, once. */
+/** Events that may count as the user's go-ahead for sound. For a finger it is the lift, not the touch. */
+const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const
+
+/**
+ * Browsers keep audio shut until a user gesture. Every candidate gesture tries to open it, and
+ * the listeners stay until the context is really running.
+ */
 function useAudioUnlock() {
   useEffect(() => {
-    const unlock = () => sfx.unlock()
-    window.addEventListener('pointerdown', unlock, { once: true, capture: true })
-    return () => window.removeEventListener('pointerdown', unlock, { capture: true })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => GESTURES.forEach((g) => window.removeEventListener(g, unlock, true))
+    const unlock = () => {
+      sfx.unlock()
+      // resume() settles a moment later; look again then.
+      clearTimeout(timer)
+      timer = setTimeout(() => sfx.running() && stop(), 300)
+      if (sfx.running()) stop()
+    }
+    GESTURES.forEach((g) => window.addEventListener(g, unlock, true))
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
   }, [])
 }
 

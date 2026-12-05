@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useParams, useSearchParams } from 'react-router'
-import { giverKeyFor, rememberGiverKey } from '../net/identity'
+import { clientId, giverKeyFor, rememberGiverKey, resolveSeat } from '../net/identity'
 import { useRoom } from '../net/store'
 import { GiftLive } from './gift/GiftLive'
 import { useGiftRoom } from './gift/useGiftRoom'
@@ -9,7 +9,8 @@ import NotFound from './NotFound'
 /**
  * `/g/:id`: one gift, one room. `?k=` is the giver's key; without it you are the recipient, unless
  * this device remembers the key from wrapping the gift. `?as=recipient` sets that memory aside, so
- * a giver can open the recipient's side in a second tab.
+ * a giver can open the recipient's side in a second tab; that side speaks with a client id of its own,
+ * so it can never take the giver's seat (see `resolveSeat`).
  */
 export default function GiftPage() {
   const { id = '' } = useParams()
@@ -19,8 +20,12 @@ export default function GiftPage() {
 }
 
 function GiftVisit({ id, urlKey, asRecipient }: { id: string; urlKey: string | null; asRecipient: boolean }) {
-  const giverKey = useMemo(() => (asRecipient ? undefined : giverKeyFor(id, urlKey)), [id, urlKey, asRecipient])
-  const line = useGiftRoom(id, giverKey)
+  const seat = useMemo(() => {
+    const { giverKey, clientIdVariant } = resolveSeat({ urlKey, remembered: giverKeyFor(id, null) ?? null, asRecipient })
+    return { giverKey, clientId: clientId(sessionStorage, clientIdVariant) }
+  }, [id, urlKey, asRecipient])
+  const { giverKey } = seat
+  const line = useGiftRoom(id, giverKey, seat.clientId)
   const { status, you, gift, room, error } = useRoom()
   // The store is shared: until our own welcome is in, what it holds may be the last gift's.
   const here = gift?.id === id && room?.giftId === id

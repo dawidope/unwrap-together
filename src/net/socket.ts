@@ -15,6 +15,8 @@ const BACKOFF_MAX = 4000
 export function connectRoom(o: {
   giftId: string
   giverKey?: string
+  /** The id to say hello with; the tab's own by default. */
+  clientId?: string
   wsBase?: string
   WebSocketImpl?: typeof WebSocket
 }): RoomConnection {
@@ -35,7 +37,7 @@ export function connectRoom(o: {
     sock.binaryType = 'arraybuffer'
     sock.onopen = () => {
       if (ws !== sock) return
-      sock.send(JSON.stringify({ t: 'hello', clientId: clientId(), giverKey: o.giverKey } satisfies ClientMsg))
+      sock.send(JSON.stringify({ t: 'hello', clientId: o.clientId ?? clientId(), giverKey: o.giverKey } satisfies ClientMsg))
     }
     sock.onmessage = (ev: MessageEvent) => {
       if (ws !== sock) return

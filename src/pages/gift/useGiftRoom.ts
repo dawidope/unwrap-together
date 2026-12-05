@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClientMsg } from '../../../shared/protocol'
 import { connectRoom, type RoomConnection } from '../../net/socket'
 import { useRoom } from '../../net/store'
@@ -14,17 +14,19 @@ const EMPTY = { status: 'connecting', you: 'spectator', gift: undefined, room: u
  * out. The returned line is the same object for the whole visit, so anything
  * may hold on to it (the camera does).
  */
-export function useGiftRoom(giftId: string, giverKey: string | undefined): RoomLine {
+export function useGiftRoom(giftId: string, giverKey: string | undefined, clientId?: string): RoomLine {
   const conn = useRef<RoomConnection | null>(null)
   // Before the first paint, so the last gift's room (or its error) is never shown for this one.
-  useState(() => useRoom.setState(EMPTY))
+  useLayoutEffect(() => {
+    useRoom.setState(EMPTY)
+  }, [giftId])
 
   // Counts the times the page came back from the browser's back/forward cache.
   const [returns, setReturns] = useState(0)
 
   useEffect(() => {
     useRoom.setState(EMPTY)
-    const c = connectRoom({ giftId, giverKey })
+    const c = connectRoom({ giftId, giverKey, clientId })
     conn.current = c
     // A page put aside (back, a link, the app switcher on some phones) may be kept whole, socket and
     // all, and the room would go on thinking we are here. Leave when hidden for good; rejoin if shown again.
@@ -38,7 +40,7 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined): RoomL
       c.close()
       if (conn.current === c) conn.current = null
     }
-  }, [giftId, giverKey, returns])
+  }, [giftId, giverKey, clientId, returns])
 
   return useMemo<RoomLine>(
     () => ({

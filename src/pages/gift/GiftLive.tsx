@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
 import type { GiftPublic, Role, RoomState } from '../../../shared/protocol'
 import { sfx } from '../../audio/sfx'
 import { getGift } from '../../lib/api'
@@ -9,9 +9,10 @@ import { HudBox } from '../../ui/HudBox'
 import { HudPinata, type HudPinataHandle } from '../../ui/HudPinata'
 import { Letterbox } from '../../ui/Letterbox'
 import { Lobby } from '../../ui/Lobby'
-import { PresenceLine } from '../../ui/PresenceLine'
 import { Reveal } from '../../ui/Reveal'
 import { GiftScene } from './GiftScene'
+import { resetLive } from './liveStore'
+import { Presence } from './Presence'
 import { useCamera, useReactionClip } from './useCamera'
 import type { RoomLine } from './useGiftRoom'
 import { useBoxProgress, useGiverClip, usePinataProgress } from './useProgress'
@@ -22,10 +23,11 @@ const MISSED_BURST_MS = 1200
 /** If the scene never reports that the gift has landed, the page stops waiting after this long. */
 const REVEAL_GIVE_UP_MS = 14_000
 
-const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+// The page is in English whatever the device speaks, so its dates are too.
+const clock = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 const day = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : null
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null
 }
 
 /**
@@ -53,6 +55,12 @@ export function GiftLive(p: {
   const partner = you === 'giver' ? gift.to : gift.from
   const partnerOnline = partnerRole ? room.seats[partnerRole] : false
   const missing = room.paused ? (!room.seats.giver ? gift.from : gift.to) : undefined
+
+  // Frames, grips and the peel count live in their own store; it starts and ends empty with the visit.
+  useLayoutEffect(() => {
+    resetLive()
+    return resetLive
+  }, [])
 
   const camera = useCamera(line, partnerRole)
   const clip = useReactionClip({
@@ -201,10 +209,10 @@ export function GiftLive(p: {
           {you === 'spectator' ? (
             <p className="ut-watching ut-mono">You are watching · {gift.from} and {gift.to} {live ? 'are opening it' : 'opened it'}</p>
           ) : !live && !partnerOnline ? null : (
-            <PresenceLine
-              you={{ name: me, frame: camera.mine }}
-              partner={{ name: partner, online: partnerOnline, frame: camera.theirs, isElf: room.bot && partnerRole === 'giver' }}
-              tension={gauge ? { you: box.pull[you], partner: box.pull[partnerRole!] } : undefined}
+            <Presence
+              you={{ name: me, role: you }}
+              partner={{ name: partner, role: partnerRole!, online: partnerOnline, isElf: room.bot && partnerRole === 'giver' }}
+              gauge={gauge}
             />
           )}
         </header>
@@ -228,7 +236,7 @@ export function GiftLive(p: {
             {gift.mode === 'pinata' ? (
               <HudPinata ref={hud} role={you} phase={hudPhase} waitingFor={missing} from={gift.from} to={gift.to} {...pinata} />
             ) : (
-              <HudBox role={you} phase={hudPhase} waitingFor={missing} from={gift.from} to={gift.to} pull={box.pull} peeled={box.peeled} />
+              <HudBox role={you} phase={hudPhase} waitingFor={missing} from={gift.from} to={gift.to} />
             )}
           </div>
         )}

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { Link } from 'react-router'
 import type { Role } from '../../shared/protocol'
+import { startFresh } from '../lib/startFresh'
 import { roomEvents } from '../net/events'
 import { ConsentStrip } from './ConsentStrip'
+import { possessive } from './HudPinata'
 import { ReactionPlayer } from './ReactionPlayer'
 
 const EMOJI: readonly { emoji: string; label: string }[] = [
@@ -52,7 +54,8 @@ function useFloats(): { floats: Float[]; add(emoji: string, mine: boolean): void
  * the reactions row, and one more thing depending on who is looking. The
  * recipient is asked about their reaction clip (a contact strip, two equal
  * buttons, nothing uploaded unless they say so); the giver is shown the clip
- * if one was sent; everyone can wrap one back.
+ * if one was sent; the two of them can wrap one back. Someone only watching
+ * gets no reactions row (the moment is theirs) and an invitation to wrap a gift.
  */
 export function Reveal(p: {
   role: Role
@@ -74,6 +77,7 @@ export function Reveal(p: {
   const [answered, setAnswered] = useState(false)
   // While the question about the clip is open it has the floor: the row comes back once it is answered.
   const asking = !!p.consent && !answered
+  const watching = p.role === 'spectator'
   const back = p.role === 'giver'
     ? `/new?from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}`
     : `/new?to=${encodeURIComponent(p.from)}&from=${encodeURIComponent(p.to)}`
@@ -88,7 +92,7 @@ export function Reveal(p: {
 
       {p.note?.trim() && !asking && <p className="ut-ps"><b>P.S.</b>{p.note}</p>}
       {!asking && <p className="ut-opened ut-mono">{p.caption}</p>}
-      <div className="ut-reacts" role="group" aria-label="React" hidden={asking}>
+      <div className="ut-reacts" role="group" aria-label="React" hidden={asking || watching}>
         {EMOJI.map(({ emoji, label }) => (
           <button
             key={emoji}
@@ -123,11 +127,16 @@ export function Reveal(p: {
         <div className="ut-sheet ut-sheet-clip">
           <ReactionPlayer frames={p.clip} />
           <div>
-            <h3>{p.to}’s reaction</h3>
+            <h3>{possessive(p.to)} reaction</h3>
             <p>Three seconds, as it opened. {p.to} chose to send them to you.</p>
             <Link className="ut-textlink" to={back}><span>Wrap another →</span></Link>
           </div>
         </div>
+      ) : watching ? (
+        <Link className="ut-btn ut-btn-line ut-back" to="/new" onClick={startFresh}>
+          <span>Wrap a gift<small>some gifts take two to open</small></span>
+          <span className="ut-arrow">→</span>
+        </Link>
       ) : (
         <Link className="ut-btn ut-btn-line ut-back" to={back}>
           <span>{p.role === 'giver' ? 'Wrap another' : 'Wrap one back'}<small>{p.role === 'giver' ? `for ${p.to}, or someone new` : `for ${p.from}`}</small></span>

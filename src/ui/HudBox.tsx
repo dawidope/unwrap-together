@@ -1,12 +1,14 @@
 import type { JSX } from 'react'
 import type { Role } from '../../shared/protocol'
-import { PEEL_REVEAL_RATIO } from '../../shared/rules'
+import { PEEL_REVEAL_RATIO, TILE_COUNT } from '../../shared/rules'
+import { useLive } from '../pages/gift/liveStore'
 
 /**
  * The box's captions. While the ribbon is on: "Pull together", with each
  * grip in numbers under the gauge the presence line has become. Then the
  * recipient peels and the giver watches, with one hairline that fills as the
- * paper comes off.
+ * paper comes off. The grips and the peel count come from the live store, so
+ * this is all that renders on a pull or a tear.
  */
 export function HudBox(p: {
   role: Role
@@ -15,17 +17,15 @@ export function HudBox(p: {
   waitingFor?: string
   from: string
   to: string
-  /** Grip on each end of the ribbon, 0..1. */
-  pull: { giver: number; recipient: number }
-  /** Share of the paper that is off, 0..1. */
-  peeled: number
 }): JSX.Element {
+  const pull = useLive((s) => s.pull)
+  const peeled = useLive((s) => Math.min(1, s.peeled / TILE_COUNT))
   const giver = p.role === 'giver'
-  const mine = giver ? p.pull.giver : p.pull.recipient
-  const theirs = giver ? p.pull.recipient : p.pull.giver
+  const mine = giver ? pull.giver : pull.recipient
+  const theirs = giver ? pull.recipient : pull.giver
   const partner = giver ? p.to : p.from
   const pct = (n: number) => Math.round(n * 100)
-  const off = Math.min(1, p.peeled / PEEL_REVEAL_RATIO)
+  const off = Math.min(1, peeled / PEEL_REVEAL_RATIO)
 
   if (p.waitingFor) {
     return (
@@ -42,7 +42,7 @@ export function HudBox(p: {
         <div className="ut-roles ut-mono"><span>Step 1 of 3 · Ribbon</span></div>
         <h2 className="ut-hud-title">{p.role === 'spectator' ? 'Watch.' : 'Pull together.'}</h2>
         {p.role === 'spectator' ? (
-          <div className="ut-gauge-cap ut-mono"><span><b>{p.to} {pct(p.pull.recipient)}</b></span><span><b>{pct(p.pull.giver)} {p.from}</b></span></div>
+          <div className="ut-gauge-cap ut-mono"><span><b>{p.to} {pct(pull.recipient)}</b></span><span><b>{pct(pull.giver)} {p.from}</b></span></div>
         ) : (
           <div className="ut-gauge-cap ut-mono"><span><b>You {pct(mine)}</b></span><span><b>{pct(theirs)} {partner}</b></span></div>
         )}

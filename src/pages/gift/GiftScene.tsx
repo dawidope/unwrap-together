@@ -13,9 +13,9 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 
 /** The print out of the box is a little smaller than the one that falls from the star: it has to stand in the opening. */
 const BOX_PRINT_SCALE = 0.8
-/** Where the camera looks once the lid is off: between the box and the top of the print standing in it. */
 /** The print comes to rest this far above the light in the box, so the light does not wash out the words. */
 const BOX_PRINT_LIFT = 0.3
+/** Where the camera looks once the lid is off: between the box and the top of the print above it. */
 const BOX_REVEAL_Y = 1.25
 
 export interface GiftSceneProps {
@@ -49,8 +49,8 @@ export const GiftScene = memo(function GiftScene(p: GiftSceneProps): JSX.Element
   const seated = p.role !== 'spectator' && !p.paused
 
   if (!p.live) {
-    // A revisit: the print comes down once more, and the camera is simply there.
-    return <Polaroid {...inside} landed={nothing} framing={(view) => beats.revealCamera({ ...view, snap: true })} />
+    // A revisit: the print is simply there, at rest, and so is the camera.
+    return <Polaroid {...inside} rest landed={nothing} framing={(view) => beats.revealCamera({ ...view, snap: true })} />
   }
 
   if (gift.mode === 'pinata') {

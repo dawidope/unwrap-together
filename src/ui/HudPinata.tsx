@@ -5,6 +5,9 @@ import { roomEvents } from '../net/events'
 /** The crack that runs across the rail as the star gives way (mockup frame 07). */
 const CRACK = 'M0 13l22-6 14 9 26-11 18 12 24-9 16 8 28-12 20 13 22-8 18 7 26-10 16 9 24-8 20 9 22-6 6 3'
 
+/** "Mia’s", "The Elves’". */
+export const possessive = (name: string) => (/s$/i.test(name.trim()) ? `${name}’` : `${name}’s`)
+
 export interface HudPinataHandle {
   /** The giver's own hand on the rope, in [-1, 1], as the scene reports it. */
   rope(x: number, y: number): void
@@ -65,7 +68,7 @@ export function HudPinata(p: {
           )}
         </span>
         {giver && <span className="ut-ar ut-down">▼</span>}
-        <small className="ut-mono">{giver ? 'Drag the rope' : `${p.from}’s rope`}</small>
+        <small className="ut-mono">{giver ? 'Drag the rope' : `${possessive(p.from)} rope`}</small>
       </div>
 
       <section className="ut-hud" aria-label="Piñata">
@@ -80,7 +83,7 @@ export function HudPinata(p: {
         )}
         <svg className="ut-crack" viewBox="0 0 342 26" preserveAspectRatio="none" role="img" aria-label={`Crack meter: ${p.hits} hits, ${Math.round(share * 100)} percent broken`}>
           <path d={CRACK} fill="none" stroke="currentColor" strokeOpacity=".28" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <clipPath id={clip}><rect className="ut-done-clip" x="0" y="-10" height="46" style={{ width: 342 * share }} /></clipPath>
+          <clipPath id={clip}><rect className="ut-done-clip" x="0" y="-10" height="46" width={342 * share} style={{ width: 342 * share }} /></clipPath>
           <path className="ut-done" d={CRACK} clipPath={`url(#${clip})`} fill="none" strokeWidth="2.2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
         <div className="ut-gauge-cap ut-mono">

@@ -184,6 +184,12 @@ export function Polaroid(p: {
    * lay it on), no thump is played and `framing` is not called.
    */
   rise?: boolean
+  /**
+   * Already where it ends up, developed and still, from the first frame: a
+   * gift that was opened before. `framing` is still called; `settling`,
+   * `landed` and the thump are not.
+   */
+  rest?: boolean
 }): JSX.Element {
   const density = getQualityTier() === 'high' ? 5 : 4
   const photo = usePhoto(p.photoUrl)
@@ -221,7 +227,11 @@ export function Polaroid(p: {
 
   const props = useRef(p)
   props.current = p
-  const state = useMemo(() => ({ t: 0, framed: false, settling: false, thumped: false, landed: false }), [])
+  const state = useMemo(
+    () => (p.rest ? { t: 60, framed: false, settling: true, thumped: true, landed: true } : { t: 0, framed: false, settling: false, thumped: false, landed: false }),
+    // Read once: a print does not come to rest twice.
+    [],
+  )
   const canvas = useThree((s) => s.size)
 
   useFrame((_, delta) => {

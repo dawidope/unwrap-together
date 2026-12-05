@@ -64,9 +64,17 @@ function isMutedNow(): boolean {
 }
 
 export const sfx = {
+  /**
+   * Opens the audio context. Browsers only allow it inside a user gesture, and which events count
+   * differs (a touch's pointerdown does not), so call it on every candidate until `running()`.
+   */
   unlock(): void {
     if (!ensure()) return
     if (ac!.state !== 'running') void ac!.resume().catch(() => {})
+  },
+  /** The context is open and sound can be heard. False where there is no Web Audio at all. */
+  running(): boolean {
+    return ac?.state === 'running'
   },
   play(name: Sfx, o?: { gain?: number; rate?: number }): void {
     if (!ac || !master || !noise || isMutedNow()) return

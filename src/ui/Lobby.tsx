@@ -6,7 +6,8 @@ import { copyText } from '../lib/copyText'
 /**
  * The waiting room, printed on the backdrop under the gift. The giver gets the
  * recipient's link again, three ways (a QR for the phone across the table,
- * share or copy, and a second tab); the recipient only has to wait.
+ * share or copy, and a second tab); the recipient only has to wait. Everything
+ * here has to fit the 230 px the Stage keeps free under the gift on a phone.
  */
 export function Lobby(p: {
   role: Role
@@ -50,7 +51,6 @@ export function Lobby(p: {
       <h2 className="ut-wait">Waiting for <em>{p.partner}</em><span className="ut-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></h2>
       {p.role === 'giver' ? (
         <>
-          <p className="ut-sub">The lights go down the moment {p.to} arrives. Keep this page open; we’ll chime.</p>
           <div className="ut-lobby-send">
             <QrCode value={p.recipientLink} label={`QR code of ${p.to}’s link`} />
             <div className="ut-stack">
@@ -65,7 +65,7 @@ export function Lobby(p: {
         <p className="ut-sub">{p.from} wrapped something for you. It only opens when you are both here; we’ll chime.</p>
       )}
       <div className="ut-foot ut-mono" role="status">
-        <span>{said ?? `Room ${p.roomCode}`}</span>
+        <span>{said ?? (p.role === 'giver' ? `Keep this page open · we’ll chime` : `Room ${p.roomCode}`)}</span>
         {!said && <span>{p.cameraOn ? 'Camera on · frames are never stored' : 'Camera off'}</span>}
       </div>
     </section>

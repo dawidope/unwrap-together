@@ -63,8 +63,8 @@ describe('chain', () => {
       expect(y).toBeLessThan(WORLD.floor + 0.03)
       moved = Math.max(moved, Math.hypot(c.p[i * 3] - c.prev[i * 3], c.p[i * 3 + 1] - c.prev[i * 3 + 1], c.p[i * 3 + 2] - c.prev[i * 3 + 2]))
     }
-    // At rest: less than a millimetre a second.
-    expect(moved * 120).toBeLessThan(0.001 * 120)
+    // At rest: no point moves more than a hundredth of a millimetre in a step (about a millimetre a second).
+    expect(moved).toBeLessThan(1e-5)
     for (const length of segments(c)) expect(Math.abs(length - SEG) / SEG).toBeLessThan(0.02)
   })
 
@@ -198,6 +198,43 @@ describe('frames', () => {
     }
     transportFrames(h, count, 1, 0, 0, normals)
     check(h, count, normals, 0.9)
+  })
+
+  it('carried from the far end it is the same frame, run the other way', () => {
+    // A curve with a turn out of its plane, so the frame has something to carry.
+    const count = 41
+    const p = new Float32Array(count * 3)
+    const reversed = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) {
+      const a = (i / (count - 1)) * 3
+      const point = [Math.cos(a), 0.4 * a + 0.1 * Math.sin(3 * a), Math.sin(a)]
+      p.set(point, i * 3)
+      reversed.set(point, (count - 1 - i) * 3)
+    }
+    const fromEnd = new Float32Array(count * 3)
+    transportFrames(p, count, 0, 1, 0, fromEnd, true)
+    check(p, count, fromEnd, 0.9)
+    // The seed is the normal at the last point.
+    const forward = new Float32Array(count * 3)
+    transportFrames(reversed, count, 0, 1, 0, forward)
+    for (let i = 0; i < count; i++) {
+      for (let k = 0; k < 3; k++) expect(fromEnd[i * 3 + k]).toBeCloseTo(forward[(count - 1 - i) * 3 + k], 5)
+    }
+    expect(Math.abs(fromEnd[(count - 1) * 3 + 1])).toBeGreaterThan(0.5)
+  })
+
+  it('a start normal that lies along the curve still gives a frame', () => {
+    const count = 12
+    for (const dir of [[1, 0, 0], [0, 1, 0], [0, 0, -1], [0.6, 0, 0.8]]) {
+      const p = new Float32Array(count * 3)
+      for (let i = 0; i < count; i++) p.set([dir[0] * i * 0.1, dir[1] * i * 0.1 + 0.002 * i * i, dir[2] * i * 0.1], i * 3)
+      const normals = new Float32Array(count * 3)
+      // The seed is the run of the curve itself (and, once, nothing at all): squared to the curve it is no direction.
+      transportFrames(p, count, dir[0], dir[1], dir[2], normals)
+      check(p, count, normals, 0.99)
+      transportFrames(p, count, 0, 0, 0, normals, true)
+      check(p, count, normals, 0.99)
+    }
   })
 
   it('a sharp fold turns the frame over the fold, not round the ribbon', () => {

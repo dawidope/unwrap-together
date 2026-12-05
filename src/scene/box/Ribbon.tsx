@@ -154,6 +154,38 @@ function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolea
   })
 }
 
+type Drape = { n: number; p: Float32Array }
+const drapes: { [tier: string]: Drape[] } = {}
+
+/**
+ * The two tails as they hang at rest: laid out straight from the knot and
+ * left to fall over the edges of the box. It is the same for every look, so
+ * it is worked out once for each tier and kept: mounting a box, or changing
+ * its look, does not run the simulation.
+ */
+function drapeOf(low: boolean, seg: number): Drape[] {
+  const key = low ? 'low' : 'high'
+  if (drapes[key]) return drapes[key]
+  const tails: Chain[] = []
+  // They fall over the two sides that face the camera, between the bands and the front corner.
+  for (const [dx, dz] of [[-0.92, 0.38], [-0.38, 0.92]]) {
+    const l = Math.hypot(dx, dz)
+    const count = Math.round(TAIL_LENGTH / seg) + 1
+    const points: number[] = []
+    for (let j = 0; j < count; j++) {
+      const d = TAIL_LENGTH * (1 - j / (count - 1))
+      points.push((dx / l) * d, ANCHOR_Y + d * 0.02, (dz / l) * d)
+    }
+    const tail = createChain(points, count, seg)
+    tail.pinEnd = true
+    tail.keep = 0.93
+    tails.push(tail)
+  }
+  const sim = createSim(tails, { box: SHAPE, skin: SKIN, floor: FLOOR })
+  for (let i = 0; i < 150; i++) sim.step(1 / 60)
+  return (drapes[key] = tails.map((tail) => ({ n: tail.n, p: tail.p.slice(0, tail.n * 3) })))
+}
+
 /**
  * The ribbon: two bands tied round the box, a bow of two loops and a knot on
  * top, and two loose tails. One mesh, one flat band throughout; its points
@@ -170,42 +202,29 @@ function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolea
  * satin is a plain glossy material without the sheen layer.
  */
 export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = false): RibbonRig {
-  const detail = low ? { seg: 0.075, sub: 2, loop: 15, knot: 9, arc: 4 } : { seg: 0.05, sub: 3, loop: 27, knot: 13, arc: 6 }
+  // A tail at rest is 24 points on the high tier, 17 on the low; it grows as ribbon is fed into it.
+  const detail = low ? { seg: TAIL_LENGTH / 16, sub: 2, loop: 15, knot: 9, arc: 4 } : { seg: TAIL_LENGTH / 23, sub: 3, loop: 27, knot: 13, arc: 6 }
 
   // The width of the bow runs across the screen; "front" is towards the camera.
   const right = new Vector3(1, 0, 0).applyAxisAngle(Y, -BOX_YAW)
   const front = new Vector3(0, 0, 1).applyAxisAngle(Y, -BOX_YAW)
 
-  // The tails start out straight from the knot and are left to settle over the edge.
   const cap = Math.ceil((TAIL_LENGTH + PAYOUT + RELEASE_FEED) / detail.seg) + 4
-  const tails: Chain[] = []
-  // They fall over the two sides that face the camera, between the bands and the front corner.
-  for (const [dx, dz] of [[-0.92, 0.38], [-0.38, 0.92]]) {
-    const l = Math.hypot(dx, dz)
-    const count = Math.round(TAIL_LENGTH / detail.seg) + 1
-    const points: number[] = []
-    for (let j = 0; j < count; j++) {
-      const d = TAIL_LENGTH * (1 - j / (count - 1))
-      points.push((dx / l) * d, ANCHOR_Y + d * 0.02, (dz / l) * d)
-    }
-    const tail = createChain(points, cap, detail.seg)
+  // How the tails are draped: where they start, and what a tail that was pulled about and let go finds its way back to.
+  const draped = drapeOf(low, detail.seg)
+  const tails = draped.map((drape) => {
+    const tail = createChain(Array.from(drape.p), cap, detail.seg)
+    // (Its segments are of the one length, whatever the settled points measure to the last hair.)
+    tail.rest.fill(detail.seg, 0, drape.n - 1)
     tail.pinEnd = true
-    tails.push(tail)
-  }
+    return tail
+  })
   // The fallen ribbon climbs a hair from one end to the other.
   tails[0].lift = FLOOR_LIFT
   tails[1].base = 2 * cap * FLOOR_LIFT
   tails[1].lift = -FLOOR_LIFT
   const world = { box: SHAPE, skin: SKIN, floor: FLOOR, rough: 1 }
   const sim = createSim(tails, world)
-  for (const tail of tails) tail.keep = 0.93
-  for (let i = 0; i < 150; i++) sim.step(1 / 60)
-  for (const tail of tails) {
-    tail.keep = 0.985
-    tail.prev.set(tail.p)
-  }
-  // How the tails are draped: a tail that has been pulled about and let go finds its way back to this.
-  const draped = tails.map((tail) => ({ n: tail.n, p: tail.p.slice(0, tail.n * 3) }))
 
   // The four arms of the bands: from the knot to an edge of the top, round it, and down the side to the floor.
   const arms = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([ax, az], i) => {
@@ -342,7 +361,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
         const nx = ay * lz - az * ly
         const ny = az * lx - ax * lz
         const nz = ax * ly - ay * lx
-        const l = Math.hypot(nx, ny, nz)
+        const l = Math.sqrt(nx * nx + ny * ny + nz * nz)
         if (l > 1e-9) {
           normal[o + side] = nx / l
           normal[o + side + 1] = ny / l
@@ -439,7 +458,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     if (position[o + 1] < FLOOR_BAND) position[o + 1] = FLOOR_BAND
   }
 
-  const buildTail = (i: number) => {
+  const buildTail = (i: number, dt: number) => {
     const c = tails[i]
     const other = tails[1 - i]
     const rows = splineRows(c.p, c.n, detail.sub, centre, state.welded ? other.p : undefined, (other.n - 2) * 3)
@@ -462,7 +481,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
       const dx = centre[after] - centre[before]
       const dy = centre[after + 1] - centre[before + 1]
       const dz = centre[after + 2] - centre[before + 2]
-      const dl = Math.hypot(dx, dy, dz)
+      const dl = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (dl > 1e-9) {
         tx = dx / dl
         ty = dy / dl
@@ -481,7 +500,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
         tx = other.p[theirs] - c.p[mine]
         ty = other.p[theirs + 1] - c.p[mine + 1]
         tz = other.p[theirs + 2] - c.p[mine + 2]
-        const tl = Math.hypot(tx, ty, tz) || 1
+        const tl = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1
         tx /= tl
         ty /= tl
         tz /= tl
@@ -489,10 +508,17 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
         nx = face.x - along * tx
         ny = face.y - along * ty
         nz = face.z - along * tz
-        const nl = Math.hypot(nx, ny, nz) || 1
-        nx /= nl
-        ny /= nl
-        nz /= nl
+        const nl = Math.sqrt(nx * nx + ny * ny + nz * nz)
+        if (nl > 1e-4) {
+          nx /= nl
+          ny /= nl
+          nz /= nl
+        } else {
+          // The remembered face lies along the ribbon: take the carried frame, which is never lost.
+          nx = frame[k]
+          ny = frame[k + 1]
+          nz = frame[k + 2]
+        }
       }
       const bx = ty * nz - tz * ny
       const by = tz * nx - tx * nz
@@ -562,8 +588,9 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
         const fx = nx * co + bx * si
         const fy = ny * co + by * si
         const fz = nz * co + bz * si
-        const same = fx * face.x + fy * face.y + fz * face.z < 0 ? -0.2 : 0.2
-        face.set(face.x + fx * same, face.y + fy * same, face.z + fz * same).normalize()
+        // (At the same rate whatever the frame rate.)
+        const blend = (fx * face.x + fy * face.y + fz * face.z < 0 ? -1 : 1) * (1 - Math.exp(-13 * dt))
+        face.set(face.x + fx * blend, face.y + fy * blend, face.z + fz * blend).normalize()
       }
     }
     // Rows the chain has not grown into yet wait at the knot.
@@ -580,16 +607,16 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     }
   }
 
-  const build = () => {
+  const build = (dt: number) => {
     buildBow()
-    buildTail(0)
-    buildTail(1)
+    buildTail(0, dt)
+    buildTail(1, dt)
     aPosition.needsUpdate = true
     aNormal.needsUpdate = true
   }
 
   for (let i = 0; i < 4; i++) buildArm(i, 1)
-  build()
+  build(0)
 
   return {
     mesh,
@@ -644,7 +671,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
                 const hy = home.p[k + 1] - tail.p[k + 1]
                 const hz = home.p[k + 2] - tail.p[k + 2]
                 // A gentle draw, however far it has to go.
-                const gain = Math.min(16, 5 / (Math.hypot(hx, hy, hz) || 1))
+                const gain = Math.min(16, 5 / (Math.sqrt(hx * hx + hy * hy + hz * hz) || 1))
                 push(tail, j, hx * gain, hy * gain, hz * gain, dt)
               }
             }
@@ -660,7 +687,10 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
             const z = tail.p[2] + (goal.z - tail.p[2]) * ease
             place(tail, 0, x, y, z)
             // A taut ribbon is as long as the way to the hand.
-            least = Math.hypot(x - tail.p[anchor], y - tail.p[anchor + 1], z - tail.p[anchor + 2]) * 1.03
+            const ax = x - tail.p[anchor]
+            const ay = y - tail.p[anchor + 1]
+            const az = z - tail.p[anchor + 2]
+            least = Math.sqrt(ax * ax + ay * ay + az * az) * 1.03
           } else state.grip[i] = 0
 
           // Pulling an end draws ribbon out of the bow: the tail gets longer and its loop smaller.
@@ -696,11 +726,10 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
             const near = Math.max(0, last - 5)
             let rope = 0
             for (let j = near; j < last; j++) rope += tail.rest[j]
-            const drawn = Math.hypot(
-              tail.p[last * 3] - tail.p[near * 3],
-              tail.p[last * 3 + 1] - tail.p[near * 3 + 1],
-              tail.p[last * 3 + 2] - tail.p[near * 3 + 2],
-            )
+            const ox = tail.p[last * 3] - tail.p[near * 3]
+            const oy = tail.p[last * 3 + 1] - tail.p[near * 3 + 1]
+            const oz = tail.p[last * 3 + 2] - tail.p[near * 3 + 2]
+            const drawn = Math.sqrt(ox * ox + oy * oy + oz * oz)
             const more = Math.min(RELEASE_FEED - state.fed[i], 5 * dt * smooth(0.9, 0.98, drawn / rope))
             if (more > 0) {
               feed(tail, more)
@@ -754,13 +783,17 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
         const flutter = t < FLING_AT ? 0 : 1.2 * (1 - smooth(1.4, 2.4, t))
         sim.gust[0] = right.x * flutter
         sim.gust[2] = right.z * flutter
-        if (t > CALM_AFTER) world.rough = 1
-        if (t > CALM_AFTER) tails[0].keep = tails[1].keep = 0.9
+        if (t > CALM_AFTER) {
+          // The floor takes hold of it and the air goes out of it over a second, not at a stroke.
+          const calm = smooth(CALM_AFTER, CALM_AFTER + 1, t)
+          world.rough = 0.05 + 0.95 * calm
+          tails[0].keep = tails[1].keep = 0.968 - 0.068 * calm
+        }
         if (t > REST_AFTER) state.still = true
       }
 
       sim.step(dt)
-      build()
+      build(dt)
     },
     dispose() {
       geometry.dispose()

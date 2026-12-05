@@ -8,6 +8,8 @@ const GRAVITY = 7.5
 const STEP = 1 / 120
 /** Passes of the constraints in one step. */
 const PASSES = 12
+/** A point this near a surface is touching it. */
+const TOUCH = 1e-5
 /** The stretch of ribbon, in segments, that `Chain.curl` is about. */
 export const CURL = 7
 /** Two segments may not fold closer than this share of their length: satin does not crease. */
@@ -94,7 +96,12 @@ export function chainLength(c: Chain): number {
 export function chainSpan(c: Chain): number {
   const p = c.p
   let total = 0
-  for (let i = 0; i < c.n - 1; i++) total += Math.hypot(p[i * 3 + 3] - p[i * 3], p[i * 3 + 4] - p[i * 3 + 1], p[i * 3 + 5] - p[i * 3 + 2])
+  for (let i = 0; i < c.n - 1; i++) {
+    const dx = p[i * 3 + 3] - p[i * 3]
+    const dy = p[i * 3 + 4] - p[i * 3 + 1]
+    const dz = p[i * 3 + 5] - p[i * 3 + 2]
+    total += Math.sqrt(dx * dx + dy * dy + dz * dz)
+  }
   return total
 }
 
@@ -168,7 +175,7 @@ export function boxDistance(b: BoxShape, x: number, y: number, z: number, grad: 
   const ox = qx > 0 ? qx : 0
   const oy = qy > 0 ? qy : 0
   const oz = qz > 0 ? qz : 0
-  const outside = Math.hypot(ox, oy, oz)
+  const outside = Math.sqrt(ox * ox + oy * oy + oz * oz)
   grad[0] = grad[1] = grad[2] = 0
   if (outside > 0) {
     grad[0] = x < 0 ? -ox / outside : ox / outside
@@ -208,10 +215,12 @@ function rub(prev: Float32Array, p: Float32Array, k: number, nx: number, ny: num
   const vx = p[k] - prev[k]
   const vy = p[k + 1] - prev[k + 1]
   const vz = p[k + 2] - prev[k + 2]
-  const into = vx * nx + vy * ny + vz * nz
-  const sx = vx - into * nx
-  const sy = vy - into * ny
-  const sz = vz - into * nz
+  // Only what goes into the surface is stopped: a point may lift off.
+  const into = Math.min(0, vx * nx + vy * ny + vz * nz)
+  const across = vx * nx + vy * ny + vz * nz
+  const sx = vx - across * nx
+  const sy = vy - across * ny
+  const sz = vz - across * nz
   if (sx * sx + sy * sy + sz * sz < stick * stick) {
     // Held: it goes back to where it lay, so the pull of the rest of the ribbon cannot creep it along.
     p[k] -= sx
@@ -263,7 +272,7 @@ export function createSim(chains: Chain[], world: World): Sim {
       const dx = p[k] - p[a]
       const dy = p[k + 1] - p[a + 1]
       const dz = p[k + 2] - p[a + 2]
-      const far = Math.hypot(dx, dy, dz)
+      const far = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (far <= reach) continue
       const f = reach / far
       p[k] = p[a] + dx * f
@@ -287,7 +296,7 @@ export function createSim(chains: Chain[], world: World): Sim {
         const dx = p[b] - p[a]
         const dy = p[b + 1] - p[a + 1]
         const dz = p[b + 2] - p[a + 2]
-        const length = Math.hypot(dx, dy, dz) || 1e-6
+        const length = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6
         const full = rest[i] + rest[i + 1]
         if (length >= full) continue
         const stiff = length < full * FOLD ? 0.5 : c.body
@@ -312,7 +321,7 @@ export function createSim(chains: Chain[], world: World): Sim {
           const dx = p[b] - p[a]
           const dy = p[b + 1] - p[a + 1]
           const dz = p[b + 2] - p[a + 2]
-          const length = Math.hypot(dx, dy, dz) || 1e-6
+          const length = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6
           let least = 0
           for (let j = i; j < i + CURL; j++) least += rest[j]
           least *= c.curl
@@ -343,7 +352,7 @@ export function createSim(chains: Chain[], world: World): Sim {
         const dx = p[b] - p[a]
         const dy = p[b + 1] - p[a + 1]
         const dz = p[b + 2] - p[a + 2]
-        const length = Math.hypot(dx, dy, dz) || 1e-6
+        const length = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6
         const error = (length - rest[i]) / length
         const shareA = fixedA ? 0 : fixedB ? 1 : 0.5
         const shareB = fixedB ? 0 : fixedA ? 1 : 0.5
@@ -362,15 +371,18 @@ export function createSim(chains: Chain[], world: World): Sim {
       for (let i = first; i <= last; i++) {
         const k = i * 3
         const d = boxDistance(box, p[k], p[k + 1], p[k + 2], grad) - skin
-        if (d < 0) {
-          p[k] -= grad[0] * d
-          p[k + 1] -= grad[1] * d
-          p[k + 2] -= grad[2] * d
+        // (A point an earlier pass has already put on a surface lies on it, not in it: it is still in touch.)
+        if (d < TOUCH) {
+          if (d < 0) {
+            p[k] -= grad[0] * d
+            p[k + 1] -= grad[1] * d
+            p[k + 2] -= grad[2] * d
+          }
           if (pass === PASSES - 1) rub(prev, p, k, grad[0], grad[1], grad[2], 0.0012 * grip, 0.12 * grip)
         }
         const ground = floor + c.base + i * c.lift
-        if (p[k + 1] < ground) {
-          p[k + 1] = ground
+        if (p[k + 1] < ground + TOUCH) {
+          if (p[k + 1] < ground) p[k + 1] = ground
           if (pass === PASSES - 1) rub(prev, p, k, 0, 1, 0, 0.0005 * rough, 0.1 * rough)
         }
       }
@@ -472,25 +484,9 @@ export function transportFrames(
   out: Float32Array,
   fromEnd = false,
 ): void {
-  // The tangent at a point: the chord between its neighbours.
   let tx = 0
   let ty = 0
   let tz = 0
-  const tangent = (i: number) => {
-    const a = (i > 0 ? i - 1 : 0) * 3
-    const b = (i < count - 1 ? i + 1 : count - 1) * 3
-    tx = p[b] - p[a]
-    ty = p[b + 1] - p[a + 1]
-    tz = p[b + 2] - p[a + 2]
-    const l = Math.hypot(tx, ty, tz)
-    if (l > 1e-9) {
-      tx /= l
-      ty /= l
-      tz /= l
-    }
-    return l > 1e-9
-  }
-
   let at = fromEnd ? count - 1 : 0
   const dir = fromEnd ? -1 : 1
   let px = 0
@@ -499,7 +495,19 @@ export function transportFrames(
   for (let k = 0; k < count; k++, at += dir) {
     const o = at * 3
     const hadTangent = px !== 0 || py !== 0 || pz !== 0
-    const ok = tangent(at)
+    // The tangent at a point: the chord between its neighbours.
+    const a = (at > 0 ? at - 1 : 0) * 3
+    const b = (at < count - 1 ? at + 1 : count - 1) * 3
+    const cx = p[b] - p[a]
+    const cy = p[b + 1] - p[a + 1]
+    const cz = p[b + 2] - p[a + 2]
+    const cl = Math.sqrt(cx * cx + cy * cy + cz * cz)
+    const ok = cl > 1e-9
+    if (ok) {
+      tx = cx / cl
+      ty = cy / cl
+      tz = cz / cl
+    }
     if (k > 0 && ok && hadTangent) {
       const from = o - dir * 3
       // Reflect the frame in the plane half way along the chord...
@@ -536,7 +544,22 @@ export function transportFrames(
       py = ty
       pz = tz
     }
-    const l = Math.hypot(nx, ny, nz)
+    let l = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (l < 1e-6 && ok) {
+      // The normal lay along the curve (or there was none): squared to it, it is no direction at all.
+      // Start again from the axis the curve runs along the least.
+      const ax = Math.abs(tx)
+      const ay = Math.abs(ty)
+      const az = Math.abs(tz)
+      nx = ax <= ay && ax <= az ? 1 : 0
+      ny = nx === 0 && ay <= az ? 1 : 0
+      nz = nx === 0 && ny === 0 ? 1 : 0
+      const along = nx * tx + ny * ty + nz * tz
+      nx -= along * tx
+      ny -= along * ty
+      nz -= along * tz
+      l = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    }
     if (l > 1e-9) {
       nx /= l
       ny /= l

@@ -60,7 +60,8 @@ export function PresenceLine(p: {
   )
   const caption = (
     <div className="ut-pair-cap ut-mono" aria-hidden="true">
-      <span>{self}</span>
+      {/* Next to your own (mirrored) window, "You" is enough, and leaves the room to the partner's name. */}
+      <span>{faces ? 'You' : self}</span>
       <span>{partner.name}{partner.online ? (partner.isElf ? ' · stand-in' : '') : ' · not here yet'}</span>
     </div>
   )

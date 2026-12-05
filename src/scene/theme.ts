@@ -1,4 +1,6 @@
-import type { LookId } from '../../shared/protocol'
+import { Color } from 'three'
+import { LOOKS } from '../looks'
+import { hexToRgb, undevelop } from './agx'
 
 /**
  * One backdrop state: seamless paper of one colour with a pool of light on it.
@@ -116,13 +118,33 @@ export const sceneTheme = {
   /** Phone UI bands the subject must stay clear of, in CSS px. */
   reserved: { top: 150, bottom: 230 },
 
-  looks: {
-    'bone-cinnabar': { paper: '#EFEAE0', ribbon: '#A8301E', accent: '#A88645' },
-    // Placeholders; a later task tunes these three.
-    'kraft-ink': { paper: '#B8946A', ribbon: '#211E1A', accent: '#EFEAE0' },
-    'fir-brass': { paper: '#2F4A3A', ribbon: '#A88645', accent: '#EFEAE0' },
-    'midnight-snow': { paper: '#1E2536', ribbon: '#F4F1EA', accent: '#A88645' },
-  } satisfies Record<LookId, { paper: string; ribbon: string; accent: string }>,
+  /** Paper, ribbon and star colours of the four looks: the same list the UI's swatches are drawn from. */
+  looks: LOOKS,
 } as const
 
 export type SetId = 'day' | 'evening'
+
+/**
+ * The albedo that shows as `hex` on the screen where the key light falls on
+ * it. The film curve (AgX, then saturation) brightens and shifts a lit colour
+ * (a cinnabar albedo comes out orange) and the key is warm, so the material
+ * is given the colour that develops into the swatch instead. `exposure` is
+ * how much of the key the surface sends to the camera on its lit side, for a
+ * white albedo, in scene-linear units, and `gloss` is the light it reflects
+ * whatever its colour (the softboxes, mirrored in its surface); both were
+ * measured per material in the lab. A dark sheet cannot show darker than its
+ * gloss: there its albedo goes to almost nothing.
+ *
+ * The curve rolls off long before white, so no albedo shows as a near-white
+ * swatch: bone and snow stay what they are, and take the warmth of the light.
+ */
+export function studioAlbedo(hex: string, exposure: number, gloss = 0): Color {
+  const light = new Color(sceneTheme.keyLightColor)
+  const [r, g, b] = undevelop(hexToRgb(hex), sceneTheme.saturation)
+  const albedo = new Color().setRGB(
+    Math.max(0.004, r / light.r - gloss) / exposure,
+    Math.max(0.004, g / light.g - gloss) / exposure,
+    Math.max(0.004, b / light.b - gloss) / exposure,
+  )
+  return Math.max(albedo.r, albedo.g, albedo.b) > 1 ? new Color(hex) : albedo
+}

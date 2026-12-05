@@ -15,6 +15,7 @@ import {
   type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import type { Look } from '../../looks'
 import { sceneTheme } from '../theme'
 import { crackGlsl } from './cracks'
 import { juteGlsl, noiseGlsl, patchStandard } from './glsl'
@@ -89,8 +90,10 @@ function tag(g: BufferGeometry, color: string, kind: number): BufferGeometry {
  * What is under the fringe, as one mesh: the ball, the seven cones with their
  * foil tips, and the jute loop and knot the rope is tied to.
  */
-export function createBody(u: StarUniforms): Mesh {
-  const parts: BufferGeometry[] = [tag(new SphereGeometry(CORE_R, 40, 28), '#4A1830', BODY_CORE)]
+export function createBody(u: StarUniforms, look: Pick<Look, 'core'>): Mesh {
+  // The ball under its fringe: the look's core colour, in the shade of the crepe over it.
+  const under = `#${new Color(look.core).multiplyScalar(0.3).getHexString()}`
+  const parts: BufferGeometry[] = [tag(new SphereGeometry(CORE_R, 40, 28), under, BODY_CORE)]
 
   const length = TIP_D - BASE_D
   CONE_DIRS.forEach((dir, k) => {

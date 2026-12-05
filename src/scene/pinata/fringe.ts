@@ -12,10 +12,16 @@ import { mulberry32 } from '../../../shared/rng'
 import { crackGlsl } from './cracks'
 import type { Tier } from '../quality'
 import { patchStandard } from './glsl'
+import type { Look } from '../../looks'
+import { studioAlbedo } from '../theme'
 import { BASE_D, CONE_DIRS, CONE_R, CORE_R, CREPE, POINTS, TIP_D, type StarUniforms } from './star'
 
 /** The colours of the rows of fringe on the ball. */
-const CORE_ROWS = [CREPE[0], CREPE[1], CREPE[2]]
+/** Light off the lit side of the ball's fringe, for white crepe (see `studioAlbedo`). */
+const CORE_EXPOSURE = 1.4
+
+/** The ball's bands of crepe, from the top: two of the look's core colour, then one of its trim. */
+export const coreBands = (look: Pick<Look, 'core' | 'trim'>): readonly string[] => [look.core, look.core, look.trim]
 /** The streamers at the tip of each cone. */
 const TASSEL = ['#E9A21E', '#EFEAE0', '#C92C6D', '#17928F', '#F6E2A8']
 export const STREAMERS_PER_TIP = 11
@@ -96,7 +102,9 @@ const smooth = (a: number, b: number, v: number) => {
  * about three deep. The low tier glues on fewer rows of wider strips (about
  * half as many strips, a quarter fewer layers) and skips the fine crinkle.
  */
-export function createFringe(u: StarUniforms, tier: Tier): InstancedMesh {
+export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core' | 'trim'>): InstancedMesh {
+  // The film curve lifts a lit cinnabar towards orange: the crepe of the ball is dyed the colour that shows as the swatch.
+  const bands = coreBands(look).map((hex) => studioAlbedo(hex, CORE_EXPOSURE))
   const low = tier === 'low'
   const rnd = mulberry32(0x5eed)
   const matrices: number[] = []
@@ -108,7 +116,7 @@ export function createFringe(u: StarUniforms, tier: Tier): InstancedMesh {
    * One strip glued at `p` on a surface with normal `n`, hanging along `hang`
    * with its width along `across`.
    */
-  const add = (hang: Vector3, across: Vector3, width: number, length: number, color: string) => {
+  const add = (hang: Vector3, across: Vector3, width: number, length: number, color: string | Color) => {
     y.copy(hang).normalize()
     x.copy(across).addScaledVector(y, -across.dot(y)).normalize()
     z.crossVectors(x, y)
@@ -139,7 +147,7 @@ export function createFringe(u: StarUniforms, tier: Tier): InstancedMesh {
   const rowStep = low ? 0.152 : 0.118
   for (let row = 0, theta = 0.07; theta < Math.PI - 0.1; row++, theta += rowStep) {
     const count = Math.max(6, Math.round((Math.PI * 2 * CORE_R * Math.sin(theta)) / (width * 0.78)))
-    const color = CORE_ROWS[Math.floor(row / 2) % CORE_ROWS.length]
+    const color = bands[Math.floor(row / 2) % bands.length]
     for (let i = 0; i < count; i++) {
       const phi = ((i + (row % 2) * 0.5 + (rnd() - 0.5) * 0.3) / count) * Math.PI * 2
       n.set(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi))

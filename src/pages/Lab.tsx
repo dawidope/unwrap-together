@@ -158,8 +158,9 @@ function PlaceholderBox() {
  */
 function PinataLab() {
   const [role, setRole] = useState<Role>('recipient')
-  const [interactive, setInteractive] = useState(true)
+  const [interactive, setInteractive] = useState(startsDimmed)
   const [phone, setPhone] = useState(false)
+  const [look, setLook] = useState<LookId>(lookFromUrl)
   const [total, setTotal] = useState(0)
   const [round, setRound] = useState(0)
   const [last, setLast] = useState('none yet')
@@ -213,9 +214,9 @@ function PinataLab() {
     <div style={{ position: 'fixed', inset: 0 }}>
       <div style={phone ? phoneFrame : fullFrame}>
         <PinataScene
-          key={round}
+          key={`${round}-${look}`}
           role={role}
-          look="bone-cinnabar"
+          look={look}
           interactive={interactive}
           // Read at mount only: "Rejoin" remounts with the damage so far, as a late joiner would.
           initialDamage={totalRef.current}
@@ -248,6 +249,18 @@ function PinataLab() {
             <input type="radio" checked={role === r} onChange={() => setRole(r)} /> {r}
           </label>
         ))}
+        <select
+          aria-label="Look"
+          value={look}
+          onChange={(e) => {
+            reset()
+            setLook(e.target.value as LookId)
+          }}
+        >
+          {Object.keys(sceneTheme.looks).map((id) => (
+            <option key={id}>{id}</option>
+          ))}
+        </select>
         <button onClick={() => hit(1 + Math.floor(Math.random() * 3))}>Hit</button>
         <button onClick={() => roomEvents.emit({ t: 'miss' })}>Miss</button>
         <button onClick={reset}>Reset damage</button>
@@ -338,6 +351,15 @@ function DrawCalls({ out, fps }: { out: RefObject<HTMLSpanElement | null>; fps?:
   return null
 }
 
+/** `?look=fir-brass` starts the lab in that look. */
+function lookFromUrl(): LookId {
+  const asked = new URLSearchParams(location.search).get('look') ?? ''
+  return asked in sceneTheme.looks ? (asked as LookId) : 'bone-cinnabar'
+}
+
+/** `?lit=1` starts the lab with the lights up (not interactive). */
+const startsDimmed = () => new URLSearchParams(location.search).get('lit') !== '1'
+
 /** 120 characters: the longest note the API takes. */
 const LONG_NOTE =
   'Look in the garage, behind the paint tins on the top shelf. Bring a torch and do not, whatever you do, tell your father.'
@@ -349,10 +371,10 @@ const LONG_NOTE =
  */
 function BoxLab() {
   const [role, setRole] = useState<Role>('recipient')
-  const [interactive, setInteractive] = useState(true)
+  const [interactive, setInteractive] = useState(startsDimmed)
   const [phone, setPhone] = useState(false)
   const [fake, setFake] = useState(true)
-  const [look, setLook] = useState<LookId>('bone-cinnabar')
+  const [look, setLook] = useState<LookId>(lookFromUrl)
   const [phase, setPhase] = useState<BoxPhase>('together')
   const [round, setRound] = useState(0)
   const [last, setLast] = useState('none yet')
@@ -465,7 +487,7 @@ function BoxLab() {
         <label>
           <input type="checkbox" checked={fake} onChange={(e) => setFake(e.target.checked)} /> Fake partner pulls
         </label>
-        <select value={look} onChange={(e) => {
+        <select aria-label="Look" value={look} onChange={(e) => {
             reset()
             setLook(e.target.value as LookId)
           }}>

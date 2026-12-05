@@ -10,7 +10,9 @@ import {
   MeshStandardMaterial,
   Vector3,
 } from 'three'
+import type { Look } from '../../looks'
 import { noiseGlsl, patchStandard } from '../pinata/glsl'
+import { studioAlbedo } from '../theme'
 import { BOX_YAW, HULL } from './layout'
 import { SKIN, createChain, createSim, fling, place, type Chain } from './ribbonSim'
 
@@ -51,11 +53,54 @@ export type RibbonRig = {
 }
 
 /**
+ * Light off the cloth where the key falls on it, for a white ribbon (see
+ * `studioAlbedo`), measured in the lab for each weave. Satin's sheen adds
+ * light of its own, so its cloth is the darkest for a given swatch.
+ */
+const CLOTH = { satin: { exposure: 2.1, gloss: 0 }, grosgrain: { exposure: 1.5, gloss: 0.034 } }
+
+/** The cloth of each weave. On the low tier there is no sheen layer. */
+function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolean): MeshStandardMaterial {
+  const side = DoubleSide
+  if (look.ribbonFinish === 'lame') {
+    // Metal thread woven with silk: part mirror for the softboxes, part cloth that holds the colour in the shade.
+    const metal = new Color(look.ribbon)
+    if (low) return new MeshStandardMaterial({ color: metal, metalness: 0.55, roughness: 0.4, side })
+    return new MeshPhysicalMaterial({
+      color: metal,
+      metalness: 0.55,
+      roughness: 0.34,
+      sheen: 1,
+      sheenRoughness: 0.3,
+      sheenColor: metal.clone().lerp(new Color('#FFE9B0'), 0.5),
+      side,
+    })
+  }
+  if (look.ribbonFinish === 'grosgrain') {
+    // Matte cotton tape.
+    return new MeshStandardMaterial({ color: studioAlbedo(look.ribbon, CLOTH.grosgrain.exposure, CLOTH.grosgrain.gloss), roughness: 0.9, side })
+  }
+  // Satin. The film curve lifts a lit red towards orange, so the cloth is darker and deeper than its swatch.
+  const cloth = studioAlbedo(look.ribbon, CLOTH.satin.exposure, CLOTH.satin.gloss)
+  if (low) return new MeshStandardMaterial({ color: cloth, roughness: 0.34, side })
+  return new MeshPhysicalMaterial({
+    color: cloth,
+    roughness: 0.4,
+    sheen: 1,
+    sheenRoughness: 0.35,
+    // The sheen is of the cloth's own colour: a white one would wash a deep red out to pink.
+    sheenColor: cloth.clone().lerp(new Color('#ffffff'), 0.04),
+    specularIntensity: 0.6,
+    side,
+  })
+}
+
+/**
  * The ribbon: two bands tied round the box, a bow of two loops on top, and
  * two loose tails. One mesh; its points are moved on the CPU every frame.
  * On the low tier the satin is a plain glossy material, without the sheen layer.
  */
-export function createRibbon(color: string, low = false): RibbonRig {
+export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = false): RibbonRig {
   // The width of the bow runs across the screen; "front" is towards the camera.
   const right = new Vector3(1, 0, 0).applyAxisAngle(Y, -BOX_YAW)
   const front = new Vector3(0, 0, 1).applyAxisAngle(Y, -BOX_YAW)
@@ -124,32 +169,23 @@ export function createRibbon(color: string, low = false): RibbonRig {
   geometry.setAttribute('uv', new BufferAttribute(uv, 2))
   geometry.setIndex(index)
 
-  // Satin: AgX lifts a lit red towards orange, so the cloth itself is darker than the swatch.
-  const cloth = new Color(color)
-  const material = low
-    ? new MeshStandardMaterial({ color: cloth.clone().multiplyScalar(0.72), roughness: 0.34, side: DoubleSide })
-    : new MeshPhysicalMaterial({
-        color: cloth.clone().multiplyScalar(0.66),
-        roughness: 0.4,
-        sheen: 1,
-        sheenRoughness: 0.35,
-        sheenColor: cloth.clone().lerp(new Color('#ffffff'), 0.35),
-        side: DoubleSide,
-      })
+  const material = ribbonMaterial(look, low)
   patchStandard(material, {
     key: low ? 'box-ribbon-low' : 'box-ribbon',
-    uniforms: {},
+    uniforms: { uWeave: { value: look.ribbonFinish === 'grosgrain' ? 1 : look.ribbonFinish === 'lame' ? 0.35 : 0 } },
     vertexPars: 'varying vec2 vRib;',
     vertexEnd: 'vRib = uv;',
-    fragmentPars: `${noiseGlsl}\nvarying vec2 vRib;`,
+    fragmentPars: `${noiseGlsl}\nvarying vec2 vRib;\nuniform float uWeave;`,
     fragment: /* glsl */ `
     {
       float across = 1.0 - abs(vRib.x * 2.0 - 1.0);
       // The swallowtail cut at the end of a tail.
       if (vRib.y < 0.085 * across) discard;
       // The band is slightly crowned, which draws the light into a streak along it.
-      normal = bumpNormal(normal, -vViewPosition, 0.014 * sqrt(across), 1.0);
-      diffuseColor.rgb *= 0.86 + 0.14 * across;
+      // Woven cloth (grosgrain, lamé) shows its threads; satin is smooth.
+      float thread = uWeave * sin(vRib.x * 190.0);
+      normal = bumpNormal(normal, -vViewPosition, 0.014 * sqrt(across) + 0.0007 * thread, 1.0);
+      diffuseColor.rgb *= (0.86 + 0.14 * across) * (1.0 + 0.03 * thread);
     }`,
   })
 

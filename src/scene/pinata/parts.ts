@@ -1,4 +1,5 @@
 import type { Material } from 'three'
+import type { Look } from '../../looks'
 import type { Tier } from '../quality'
 import { NO_SHADOW_LAYER } from '../Stage'
 import { CrackField, restoredCracks } from './cracks'
@@ -13,16 +14,17 @@ export const SHADOW_OPACITY = 0.5
 
 /**
  * Everything the piñata is made of, built once: geometry, materials, the
- * crack map, the trail. A star that has already taken `damage` in `hits`
+ * crack map, the trail. The seven cones are always the posadas colours; the
+ * ball between them takes the `look`. A star that has already taken `damage` in `hits`
  * blows (a late join) starts with that many cracks, made up from `giftId`.
  */
-export function createPinataParts(tier: Tier, giftId: string, damage: number, hits: number) {
+export function createPinataParts(tier: Tier, look: Look, giftId: string, damage: number, hits: number) {
   const cracks = new CrackField(tier === 'high' ? 512 : 256)
   for (const crack of restoredCracks(giftId, damage, hits)) cracks.add(crack.seed, crack.damage, true)
 
   const uniforms = createStarUniforms(cracks.texture)
-  const body = createBody(uniforms)
-  const fringe = createFringe(uniforms, tier)
+  const body = createBody(uniforms, look)
+  const fringe = createFringe(uniforms, tier, look)
   const tassels = createTassels(uniforms)
   // Long enough that its upper end never comes into the frame.
   const rope = createRope(ROPE_LENGTH + 4)

@@ -28,6 +28,7 @@ export const BURST_KINDS: readonly BurstKind[] = ['shard', 'candy', 'confetti', 
 /** The gold foil of the cone tips. A piece of this colour is metal. */
 export const FOIL = '#E8BC62'
 const BONE = '#EFEAE0'
+const CORE_DEFAULT: readonly string[] = [CREPE[0], CREPE[1], CREPE[2]]
 
 /** Sweet wrappers: the crepe colours, a little candied. */
 const WRAPPERS = ['#D8347A', '#F2B233', '#1FA7A2', '#D9483A', '#3A66C4', '#3C9E68', '#EE7B35', '#F3EDE2']
@@ -63,15 +64,15 @@ function spinOf(rnd: () => number, min: number, max: number): V3 {
 const pick = <T>(rnd: () => number, from: readonly T[]): T => from[Math.floor(rnd() * from.length) % from.length]
 
 /** A piece of the star's skin: it starts where the skin was and leaves along the way out. */
-function shard(rnd: () => number): BurstParticle {
+function shard(rnd: () => number, core: readonly string[]): BurstParticle {
   let pos: V3
   let color: string
 
   if (rnd() < 0.4) {
-    // The ball, in its three bands of crepe.
+    // The ball, in its bands of crepe.
     const n = onSphere(rnd)
     pos = [n[0] * CORE_R, n[1] * CORE_R, n[2] * CORE_R]
-    color = CREPE[n[1] > 0.33 ? 0 : n[1] > -0.33 ? 1 : 2]
+    color = core[Math.min(core.length - 1, Math.floor(((1 - n[1]) / 2) * core.length))]
   } else {
     // A cone: somewhere along it and around it. Its last quarter is gold foil.
     const k = Math.floor(rnd() * POINTS) % POINTS
@@ -124,7 +125,7 @@ function filling(
   }
 }
 
-const MAKE: Record<BurstKind, (rnd: () => number) => BurstParticle> = {
+const MAKE: Record<BurstKind, (rnd: () => number, core: readonly string[]) => BurstParticle> = {
   shard,
   candy: (rnd) =>
     filling(rnd, 'candy', { within: 0.2, slow: 1.4, fast: 5.6, up: 1.7, spin: [3, 11], size: [0.085, 0.11], colors: WRAPPERS }),
@@ -140,13 +141,15 @@ const SALT: Record<BurstKind, number> = { shard: 0x51ed270b, candy: 0x2545f491, 
  * Everything that flies when the star bursts, in the order shard, candy,
  * confetti, tissue. A pure function of its arguments: the same seed gives the
  * same pieces on every device. Each kind draws from its own stream, so a tier
- * with fewer pieces shows the first of the same ones.
+ * with fewer pieces shows the first of the same ones. `core` is the colours of
+ * the star's ball from the top down (it follows the gift's look); the colours
+ * take no random numbers, so the motion is the same for every look.
  */
-export function burstParticles(seed: number, counts: BurstCounts): BurstParticle[] {
+export function burstParticles(seed: number, counts: BurstCounts, core: readonly string[] = CORE_DEFAULT): BurstParticle[] {
   const out: BurstParticle[] = []
   for (const kind of BURST_KINDS) {
     const rnd = mulberry32((seed ^ SALT[kind]) >>> 0)
-    for (let i = 0; i < counts[kind]; i++) out.push(MAKE[kind](rnd))
+    for (let i = 0; i < counts[kind]; i++) out.push(MAKE[kind](rnd, core))
   }
   return out
 }

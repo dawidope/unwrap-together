@@ -36,8 +36,12 @@ export function Burst(p: {
   ref?: Ref<BurstHandle>
   origin: readonly [number, number, number]
   reveal: boolean
+  /** The colours of the star's ball, from the top: its shards are of these. */
+  core?: readonly string[]
 }): JSX.Element {
   const light = useRef<PointLight>(null)
+  const coreRef = useRef(p.core)
+  coreRef.current = p.core
 
   const parts = useMemo(() => {
     const counts = burstCounts(tierSettings[getQualityTier()].particleScale)
@@ -78,7 +82,7 @@ export function Burst(p: {
     p.ref,
     () => ({
       fire(seed) {
-        const particles = burstParticles(seed, parts.counts)
+        const particles = burstParticles(seed, parts.counts, coreRef.current)
         loadBurstSim(parts.sim, particles, [x, y, z])
         parts.meshes.dress(particles)
         state.fired = true

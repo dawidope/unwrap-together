@@ -14,6 +14,8 @@ import { Burst, type BurstHandle } from './BurstField'
 import { attachInput } from './input'
 import { LIFT, createMotion, stepMotion, stepTassels, strike } from './motion'
 import { ROPE_LENGTH, SHADOW_OPACITY, createPinataParts, disposePinataParts } from './parts'
+import { LOOKS } from '../../looks'
+import { coreBands } from './fringe'
 import { ATTACH } from './star'
 
 /**
@@ -102,7 +104,8 @@ export type PinataProps = {
  * `BURST_DOLLY` on `onSlowMo(true)`, move it to the gift on
  * `onRevealCamera(view)`, bring the lights up on `onRevealLights()`. It can be mounted and unmounted while the Canvas lives.
  *
- * `look` is accepted for the page's sake; the star has one look for now.
+ * The cones are always the seven posadas colours; `look` colours the ball
+ * between them (and its pieces in the burst). It is read once, at mount.
  */
 export function Pinata(p: PinataProps): JSX.Element {
   const gl = useThree((s) => s.gl)
@@ -121,10 +124,11 @@ export function Pinata(p: PinataProps): JSX.Element {
   /** whole: the star hangs. burst: it has given way. fall: the polaroid is coming down. lit: the lights are back up. */
   const [phase, setPhase] = useState<'whole' | 'burst' | 'fall' | 'lit'>('whole')
 
+  const look = LOOKS[p.look]
   // Everything that is built once: geometry, materials, the crack map, the trail.
   const parts = useMemo(
-    () => createPinataParts(getQualityTier(), p.giftId ?? '', p.initialDamage ?? 0, p.initialHits ?? 0),
-    // The initial damage is read once; from then on the room's hits are the truth.
+    () => createPinataParts(getQualityTier(), look, p.giftId ?? '', p.initialDamage ?? 0, p.initialHits ?? 0),
+    // The look and the initial damage are read once: a gift keeps its look, and from then on the room's hits are the truth.
     [],
   )
   useEffect(() => () => disposePinataParts(parts), [parts])
@@ -393,7 +397,7 @@ export function Pinata(p: PinataProps): JSX.Element {
       <primitive object={parts.tassels} />
       <primitive object={parts.shadow} scale={[2.3, 1, 1.5]} />
       <primitive object={parts.trail.mesh} />
-      <Burst ref={burst} origin={BURST_ORIGIN} reveal={phase === 'lit'} />
+      <Burst ref={burst} origin={BURST_ORIGIN} reveal={phase === 'lit'} core={coreBands(look)} />
       {p.gift && (
         <Polaroid
           {...p.gift}

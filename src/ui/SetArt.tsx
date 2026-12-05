@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { LookId } from '../../shared/protocol'
+import { LOOK_LIST, type Look } from '../looks'
 
 /**
  * Still-life stand-ins for the three.js subjects, drawn once as SVG symbols and reused
@@ -7,15 +8,9 @@ import type { LookId } from '../../shared/protocol'
  * Mount <SetArtDefs /> once per page, then <BoxArt /> / <PinataArt /> anywhere below it.
  */
 
-/** `core` is the colour of the star's body when the gift opens as a piñata. */
-export interface Look { id: LookId; label: string; paper: string; ribbon: string; core: string }
-
-export const LOOKS: readonly Look[] = [
-  { id: 'bone-cinnabar', label: 'Bone & cinnabar', paper: '#EDE7DB', ribbon: '#A8301E', core: '#A8301E' },
-  { id: 'kraft-ink', label: 'Kraft & ink', paper: '#B8946A', ribbon: '#211E1A', core: '#B8946A' },
-  { id: 'fir-brass', label: 'Fir & brass', paper: '#30493C', ribbon: '#C2A163', core: '#30493C' },
-  { id: 'midnight-snow', label: 'Midnight & snow', paper: '#232C3F', ribbon: '#EDE7DB', core: '#232C3F' },
-]
+/** The looks, in the order the chooser shows them: the same list the 3D scene is coloured from. */
+export const LOOKS: readonly Look[] = LOOK_LIST
+export type { Look }
 
 const DEFS = `
   <filter id="b4" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
@@ -36,6 +31,7 @@ const DEFS = `
     <path d="M3.5 2v9M3.5 13v9M3.5 24v9" stroke="#000" stroke-opacity=".22" stroke-width=".8"/>
     <path d="M0 .5h7M0 11.5h7M0 22.5h7" stroke="#000" stroke-opacity=".3" stroke-width="1.4"/>
   </pattern>
+  <clipPath id="coreClip"><circle cx="195" cy="250" r="60"/></clipPath>
   <clipPath id="starClip">
     <circle cx="195" cy="250" r="60"/>
     <polygon points="165,208 195,100 225,208" transform="rotate(25.71 195 250)"/><polygon points="165,208 195,100 225,208" transform="rotate(77.14 195 250)"/>
@@ -48,11 +44,11 @@ const DEFS = `
     <ellipse cx="232" cy="414" rx="172" ry="30" fill="#1c1a17" opacity=".26" filter="url(#b18)"/>
     <polygon points="195,432 305,382 384,402 270,456" fill="#1c1a17" opacity=".3" filter="url(#b10)"/>
     <polygon points="83,381 195,433 307,381 195,446" fill="#14120f" opacity=".6" filter="url(#b4)"/>
-    <polygon points="85,250 195,300 195,430 85,380" style="fill:var(--p,#EDE7DB)"/>
+    <polygon points="85,250 195,300 195,430 85,380" style="fill:var(--p,#EFEAE0)"/>
     <polygon points="85,250 195,300 195,430 85,380" fill="url(#gLeft)"/>
-    <polygon points="195,300 305,250 305,380 195,430" style="fill:var(--p,#EDE7DB)"/>
+    <polygon points="195,300 305,250 305,380 195,430" style="fill:var(--p,#EFEAE0)"/>
     <polygon points="195,300 305,250 305,380 195,430" fill="url(#gRight)"/>
-    <polygon points="85,250 195,205 305,250 195,300" style="fill:var(--p,#EDE7DB)"/>
+    <polygon points="85,250 195,205 305,250 195,300" style="fill:var(--p,#EFEAE0)"/>
     <polygon points="85,250 195,205 305,250 195,300" fill="url(#gTop)"/>
     <polygon points="85,250 195,205 305,250 305,380 195,430 85,380" fill="#3a2c1a" filter="url(#fibre)" opacity=".22"/>
     <!-- ribbon -->
@@ -103,7 +99,7 @@ const DEFS = `
     <use href="#cone" transform="rotate(128.57 195 250)" style="--c:#17928F"/><use href="#cone" transform="rotate(180 195 250)" style="--c:#C9372C"/>
     <use href="#cone" transform="rotate(231.43 195 250)" style="--c:#2B55A8"/><use href="#cone" transform="rotate(282.86 195 250)" style="--c:#2F8B57"/>
     <use href="#cone" transform="rotate(334.29 195 250)" style="--c:#E26A2C"/>
-    <circle cx="195" cy="250" r="60" fill="url(#pFringe)"/><circle cx="195" cy="250" r="60" style="fill:var(--core,transparent)" opacity=".86"/><circle cx="195" cy="250" r="60" fill="url(#gSphere)"/>
+    <circle cx="195" cy="250" r="60" fill="url(#pFringe)"/><circle cx="195" cy="250" r="60" style="fill:var(--core,transparent)" opacity=".9"/><g clip-path="url(#coreClip)" style="fill:var(--trim,transparent)" opacity=".9"><rect x="130" y="216" width="130" height="11"/><rect x="130" y="249" width="130" height="11"/><rect x="130" y="282" width="130" height="11"/></g><circle cx="195" cy="250" r="60" fill="url(#gSphere)"/>
     <rect x="40" y="95" width="310" height="310" fill="url(#gStarShade)" clip-path="url(#starClip)"/>
     <use href="#tassel" x="260" y="115"/><use href="#tassel" x="341" y="217"/><use href="#tassel" x="312" y="343"/><use href="#tassel" x="195" y="400"/>
     <use href="#tassel" x="78" y="343"/><use href="#tassel" x="49" y="217"/><use href="#tassel" x="130" y="115"/>
@@ -136,8 +132,8 @@ export function BoxArt({ look = 'bone-cinnabar', viewBox, className, slice }: Ar
 
 /** The seven-pointed posadas star on its rope; with a `look`, its body takes that look's core colour. */
 export function PinataArt({ look, viewBox, className, slice, sway }: ArtProps & { look?: LookId; sway?: boolean }) {
-  const core = LOOKS.find((x) => x.id === look)?.core
-  const vars = core ? ({ '--core': core } as CSSProperties) : undefined
+  const l = LOOKS.find((x) => x.id === look)
+  const vars = l ? ({ '--core': l.core, '--trim': l.trim } as CSSProperties) : undefined
   return (
     <svg className={className} viewBox={viewBox} preserveAspectRatio={slice ? 'xMidYMid slice' : 'xMidYMid meet'} aria-hidden="true">
       <g style={vars}><g className={sway ? 'ut-sway' : undefined}><use href="#pinata" /></g></g>

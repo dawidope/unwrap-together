@@ -95,8 +95,8 @@ function BoxOfLook(p: BoxProps) {
 
   const parts = useMemo(() => {
     const low = getQualityTier() === 'low'
-    const paper = createPaper({ paper: look.paper, low })
-    const ribbon = createRibbon(look.ribbon, low)
+    const paper = createPaper({ look, low })
+    const ribbon = createRibbon(look, low)
     const rings = createRings()
     // The Stage's ground shadow is a print of plain geometry; the cardboard box casts it.
     for (const mesh of [paper.mesh, ribbon.mesh, rings.mesh]) mesh.layers.set(NO_SHADOW_LAYER)

@@ -6,11 +6,13 @@ import {
   Matrix4,
   MeshStandardMaterial,
   PlaneGeometry,
+  Vector4,
   type IUniform,
 } from 'three'
 import { TILE_COUNT, TILE_GRID } from '../../../shared/rules'
 import { noiseGlsl, patchStandard } from '../pinata/glsl'
-import { sceneTheme } from '../theme'
+import type { Look, PaperFinish } from '../../looks'
+import { sceneTheme, studioAlbedo } from '../theme'
 import { SEAM_V, tileMatrix } from './layout'
 
 /** Seconds a tile takes to roll up off the box. */
@@ -86,6 +88,8 @@ void peel(vec3 p, out vec3 pos, out vec3 nrm) {
 const fragmentPars = /* glsl */ `
 ${noiseGlsl}
 uniform vec3 uBack;
+uniform vec4 uTex;   // x: fibre tint, y: kraft flecks, z: laid ribs, w: pale specks
+uniform vec3 uSpeck;
 uniform vec3 uLight;
 uniform float uSeam;
 varying vec2 vGrid;
@@ -114,14 +118,49 @@ const fragment = /* glsl */ `
   float gone = smoothstep(0.7, 1.0, vPeel.y);
   if (gone > 0.0 && hash13(vec3(gl_FragCoord.xy, vPeel.z * 91.0)) < gone) discard;
 
+  vec2 q = vGrid + face * 13.0;
   #ifndef PAPER_LOW
     // Paper fibres: long along the sheet, with a finer grain across.
-    vec2 q = vGrid + face * 13.0;
     float fibre = 0.6 * vnoise(vec3(q.x * 46.0, q.y * 7.0, 1.0)) + 0.4 * vnoise(vec3(q * 30.0, 5.0));
     normal = bumpNormal(normal, -vViewPosition, fibre, 0.0009);
     roughnessFactor = clamp(roughnessFactor + 0.12 * (fibre - 0.5), 0.0, 1.0);
-    diffuseColor.rgb *= 0.975 + 0.05 * fibre;
+    diffuseColor.rgb *= 1.0 + uTex.x * (fibre - 0.5);
   #endif
+
+  // What makes each sheet its own. The low tier keeps the part that reads from across the room.
+  if (uTex.y > 0.0) {
+    // Kraft: cloudy pulp, with short dark fibres and pale ones caught in it.
+    float pulp = 0.2 * (vnoise(vec3(q * 2.6, 7.0)) - 0.5);
+    #ifndef PAPER_LOW
+      float dark = smoothstep(0.7, 0.84, max(vnoise(vec3(q.x * 150.0, q.y * 34.0, 9.0)), vnoise(vec3(q.x * 36.0 + 3.0, q.y * 140.0, 4.0))));
+      float pale = smoothstep(0.76, 0.9, vnoise(vec3(q * 105.0, 2.0)));
+      pulp += 0.22 * pale - 0.34 * dark;
+    #endif
+    diffuseColor.rgb *= 1.0 + uTex.y * pulp;
+  }
+  if (uTex.z > 0.0) {
+    // Laid paper: fine ribs left by the mould, which catch the key light. They fade out before they are too fine to draw.
+    float phase = q.y * 64.0;
+    float rib = sin(phase) * uTex.z * (1.0 - smoothstep(0.6, 1.6, fwidth(phase)));
+    #ifndef PAPER_LOW
+      normal = bumpNormal(normal, -vViewPosition, rib, 0.00016);
+    #endif
+    diffuseColor.rgb *= 1.0 + 0.05 * rib;
+  }
+  if (uTex.w > 0.0) {
+    // A dusting of pale flecks, each in a cell of its own: some are missing, no two are alike.
+    vec2 g = q * 5.0;
+    vec3 id = vec3(floor(g), 3.0);
+    float h = hash13(id);
+    vec2 at = 0.5 + 0.56 * (vec2(hash13(id + 11.0), hash13(id + 23.0)) - 0.5);
+    float r = 0.04 + 0.1 * h * h;
+    float d = length(fract(g) - at);
+    // The width of a pixel, from the sheet itself: d jumps from one cell to the next.
+    float px = 0.7 * length(fwidth(g));
+    float speck = uTex.w * step(0.7, h) * (1.0 - smoothstep(r - px, r + px, d));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uSpeck, speck);
+    roughnessFactor = mix(roughnessFactor, 0.45, speck);
+  }
 
   if (!gl_FrontFacing) {
     // The unprinted side.
@@ -156,7 +195,24 @@ export type Paper = {
 }
 
 /** The wrapping paper: TILE_COUNT tiles in one draw call. */
-export function createPaper(o: { paper: string; low: boolean }): Paper {
+/** What each kind of sheet is like: its roughness and the `uTex` strengths of the shader. */
+const FINISH: Record<PaperFinish, { roughness: number; tex: [number, number, number, number] }> = {
+  smooth: { roughness: 0.86, tex: [0.05, 0, 0, 0] },
+  kraft: { roughness: 0.93, tex: [0.12, 1, 0, 0] },
+  laid: { roughness: 0.8, tex: [0.07, 0, 1, 0] },
+  snow: { roughness: 0.78, tex: [0.06, 0, 0, 0.9] },
+}
+
+/**
+ * Light off the paper (see `studioAlbedo`). Measured in the lab: the faces
+ * the key falls on send back 1.56 of a white sheet's albedo and the face in
+ * shade 0.5, each with about 0.03 of gloss on top (0.02 is taken off, which keeps the hue of the darkest papers). At these values the lit
+ * faces show a shade lighter than the swatch and the shaded face a shade darker.
+ */
+const PAPER = { exposure: 1.2, gloss: 0.02 }
+
+export function createPaper(o: { look: Pick<Look, 'paper' | 'paperFinish' | 'ribbon'>; low: boolean }): Paper {
+  const finish = FINISH[o.look.paperFinish]
   const segments = o.low ? 4 : 6
   const geometry = new PlaneGeometry(OVERSIZE, OVERSIZE, segments, segments)
 
@@ -171,20 +227,22 @@ export function createPaper(o: { paper: string; low: boolean }): Paper {
   geometry.setAttribute('aPeel', aPeel)
   geometry.setAttribute('aCell', new InstancedBufferAttribute(cell, 3))
 
-  const front = new Color(o.paper)
+  const front = studioAlbedo(o.look.paper, PAPER.exposure, PAPER.gloss)
   // Light papers are a shade greyer inside, dark papers are plain white inside.
   const luma = front.r * 0.3 + front.g * 0.6 + front.b * 0.1
-  const light = luma > 0.35
+  const light = luma > 0.2
   const back = light ? front.clone().multiply(new Color('#CFC4AE')) : new Color('#E4DED2')
 
   const uniforms = {
     uTime: { value: 0 },
     uSeam: { value: 0 },
     uBack: { value: back },
+    uTex: { value: new Vector4(...finish.tex) },
+    uSpeck: { value: studioAlbedo(o.look.ribbon, PAPER.exposure, PAPER.gloss) },
     // Less light gets through a dark paper.
     uLight: { value: new Color(sceneTheme.lidLight).multiplyScalar(0.3 + 0.7 * Math.min(1, luma * 1.3)) },
   }
-  const material = new MeshStandardMaterial({ color: front, roughness: 0.86, side: DoubleSide })
+  const material = new MeshStandardMaterial({ color: front, roughness: finish.roughness, side: DoubleSide })
   if (o.low) material.defines = { ...material.defines, PAPER_LOW: '' }
   patchStandard(material, {
     key: o.low ? 'box-paper-low' : 'box-paper',

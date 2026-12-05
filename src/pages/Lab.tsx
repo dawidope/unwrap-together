@@ -1,9 +1,11 @@
 import { RoundedBox, Stats } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import type { Role } from '../../shared/protocol'
-import { PINATA_HP, damageFor } from '../../shared/rules'
+import type { Mesh } from 'three'
+import type { LookId, Role } from '../../shared/protocol'
+import { PEEL_REVEAL_RATIO, PINATA_HP, RIBBON_HOLD_MS, RIBBON_THRESHOLD, TILE_COUNT, damageFor } from '../../shared/rules'
 import { roomEvents } from '../net/events'
+import { BoxScene, type BoxPhase } from '../scene/box/BoxScene'
 import { EDGE_VAR } from '../scene/Cyclorama'
 import { PinataScene } from '../scene/pinata/PinataScene'
 import { getQualityTier } from '../scene/quality'
@@ -13,7 +15,7 @@ import { sceneTheme } from '../scene/theme'
 /** Dev page. `/lab` is the bare stage; `/lab?mode=pinata` is the piñata, driven by hand. */
 export default function Lab() {
   const mode = new URLSearchParams(location.search).get('mode')
-  return mode === 'pinata' ? <PinataLab /> : <StageLab />
+  return mode === 'pinata' ? <PinataLab /> : mode === 'box' ? <BoxLab /> : <StageLab />
 }
 
 /** The bare stage with a stand-in gift, for tuning light and framing. */
@@ -263,4 +265,176 @@ function DrawCalls({ out }: { out: RefObject<HTMLSpanElement | null> }) {
   }, -100)
 
   return null
+}
+
+/**
+ * The box with no server: this page plays the room. It rules on the ribbon as
+ * the server would (both ends past the mark, held for a moment), echoes peels
+ * and calls the reveal at 85%. The partner can be faked: they pull when you do.
+ */
+function BoxLab() {
+  const [role, setRole] = useState<Role>('recipient')
+  const [interactive, setInteractive] = useState(true)
+  const [phone, setPhone] = useState(false)
+  const [fake, setFake] = useState(true)
+  const [look, setLook] = useState<LookId>('bone-cinnabar')
+  const [phase, setPhase] = useState<BoxPhase>('together')
+  const [round, setRound] = useState(0)
+  const [last, setLast] = useState('none yet')
+  const [count, setCount] = useState(0)
+  const calls = useRef<HTMLSpanElement>(null)
+  const tier = getQualityTier()
+  const room = useRef({ mine: 0, theirs: 0, bothSince: 0, peeled: new Set<number>(), fake, phase, role })
+  room.current.fake = fake
+  room.current.phase = phase
+  room.current.role = role
+
+  useEffect(() => {
+    const before = document.body.style.background
+    document.body.style.background = `var(${EDGE_VAR})`
+    return () => {
+      document.body.style.background = before
+    }
+  }, [])
+
+  // The partner and the server's ruling on the ribbon, ten times a second.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const r = room.current
+      if (r.phase !== 'together') return
+      if (r.fake) {
+        // They follow your pull, a little behind and never quite as hard.
+        r.theirs += ((r.mine > 0.05 ? Math.min(1, r.mine * 0.95 + 0.1) : 0) - r.theirs) * 0.22
+        roomEvents.emit({ t: 'pull', role: r.role === 'giver' ? 'recipient' : 'giver', amount: r.theirs })
+      }
+      const both = r.mine >= RIBBON_THRESHOLD && r.theirs >= RIBBON_THRESHOLD
+      if (!both) r.bothSince = 0
+      else if (!r.bothSince) r.bothSince = performance.now()
+      else if (performance.now() - r.bothSince >= RIBBON_HOLD_MS) setPhase('open')
+    }, 100)
+    return () => clearInterval(timer)
+  }, [])
+
+  const peeled = (tiles: number[]) => {
+    const r = room.current
+    for (const id of tiles) r.peeled.add(id)
+    setCount(r.peeled.size)
+    if (r.peeled.size >= TILE_COUNT * PEEL_REVEAL_RATIO) setPhase('reveal')
+  }
+  /** Somebody else peels: a stroke of tiles, batch after batch, until 85% are off. */
+  const peelMost = () => {
+    setPhase((now) => (now === 'together' ? 'open' : now))
+    const order = Array.from({ length: TILE_COUNT }, (_, id) => id).filter((id) => !room.current.peeled.has(id))
+    // Row by row, there and back, like a finger working down each face.
+    order.sort((a, b) => {
+      const row = (id: number) => Math.floor(id / 8)
+      const col = (id: number) => (row(id) % 2 ? 7 - (id % 8) : id % 8)
+      return row(a) - row(b) || col(a) - col(b)
+    })
+    const need = Math.ceil(TILE_COUNT * PEEL_REVEAL_RATIO) - room.current.peeled.size
+    let at = 0
+    const timer = setInterval(() => {
+      const tiles = order.slice(at, Math.min(at + 3, need))
+      at += 3
+      if (!tiles.length) return clearInterval(timer)
+      roomEvents.emit({ t: 'peel', tiles })
+      peeled(tiles)
+    }, 30)
+  }
+  const reset = () => {
+    room.current = { ...room.current, mine: 0, theirs: 0, bothSince: 0, peeled: new Set() }
+    setCount(0)
+    setPhase('together')
+    setRound((n) => n + 1)
+  }
+
+  const dark = interactive && phase !== 'reveal'
+  const self = '?mode=box'
+
+  return (
+    <div style={{ position: 'fixed', inset: 0 }}>
+      <div style={phone ? phoneFrame : fullFrame}>
+        <BoxScene
+          key={round}
+          role={role}
+          look={look}
+          interactive={interactive}
+          phase={phase}
+          onPull={(amount) => {
+            room.current.mine = amount
+            setLast(`pull ${amount.toFixed(2)}`)
+          }}
+          onPeel={(tiles) => {
+            setLast(`peel ${tiles.length} tiles`)
+            peeled(tiles)
+          }}
+          onLidOpen={() => setLast('lid open')}
+          onRevealDone={() => setLast('reveal done')}
+          reveal={<PolaroidStandIn />}
+        >
+          <Stats />
+          <DrawCalls out={calls} />
+        </BoxScene>
+      </div>
+
+      <div style={{ ...strip, color: dark ? '#EFEAE0' : '#1C1A17' }}>
+        {(['recipient', 'giver', 'spectator'] as const).map((r) => (
+          <label key={r}>
+            <input type="radio" checked={role === r} onChange={() => setRole(r)} /> {r}
+          </label>
+        ))}
+        <label>
+          <input type="checkbox" checked={fake} onChange={(e) => setFake(e.target.checked)} /> Fake partner pulls
+        </label>
+        <select value={look} onChange={(e) => {
+            reset()
+            setLook(e.target.value as LookId)
+          }}>
+          {Object.keys(sceneTheme.looks).map((id) => (
+            <option key={id}>{id}</option>
+          ))}
+        </select>
+        <button onClick={() => setPhase((now) => (now === 'together' ? 'open' : now))}>Ribbon releases</button>
+        <button onClick={peelMost}>Peel 85%</button>
+        <button onClick={reset}>Reset</button>
+        <span>
+          phase <b>{phase}</b>, peeled <b>{count}</b> / {TILE_COUNT}
+        </span>
+        <span>last: {last}</span>
+        <label>
+          <input type="checkbox" checked={interactive} onChange={(e) => setInteractive(e.target.checked)} />{' '}
+          interactive (lights down)
+        </label>
+        <label>
+          <input type="checkbox" checked={phone} onChange={(e) => setPhone(e.target.checked)} /> 390 x 844 frame
+        </label>
+        <span>
+          tier: <b>{tier}</b> (<a href={`${self}&q=high`}>high</a> / <a href={`${self}&q=low`}>low</a> /{' '}
+          <a href={self}>auto</a>)
+        </span>
+        <span>
+          draw calls: <span ref={calls}>…</span>
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** Stands where the polaroid will: a card that rises out of the box when the lid pops. */
+function PolaroidStandIn() {
+  const card = useRef<Mesh>(null)
+  const rise = useRef({ y: -0.45, speed: 0 })
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 1 / 30)
+    const r = rise.current
+    r.speed += (60 * (0.42 - r.y) - 9 * r.speed) * dt
+    r.y += r.speed * dt
+    if (card.current) card.current.position.y = r.y
+  })
+  return (
+    <mesh ref={card} rotation-z={-0.05}>
+      <boxGeometry args={[0.56, 0.68, 0.012]} />
+      <meshStandardMaterial color="#F7F4EE" roughness={0.6} />
+    </mesh>
+  )
 }

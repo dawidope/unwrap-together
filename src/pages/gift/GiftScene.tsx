@@ -26,6 +26,8 @@ export interface GiftSceneProps {
   live: boolean
   phase: Phase
   paused: boolean
+  /** The line to the room is up. While it is down nothing a finger does could reach the room. */
+  online: boolean
   /** The room as it was when this screen joined: damage so far. */
   joined: RoomState
   /** Tiles the room says are off the box, kept up to date. */
@@ -46,8 +48,8 @@ export interface GiftSceneProps {
 export const GiftScene = memo(function GiftScene(p: GiftSceneProps): JSX.Element {
   const { gift, line, beats } = p
   const inside = { photoUrl: gift.photoUrl, message: gift.message, from: gift.from, note: gift.note }
-  // Fingers count only for the two who hold a seat, and only while the opening runs.
-  const seated = p.role !== 'spectator' && !p.paused
+  // Fingers count only for the two who hold a seat, only while the opening runs, and only while the room can hear them.
+  const seated = p.role !== 'spectator' && !p.paused && p.online
 
   if (!p.live) {
     // A revisit: the print is simply there, at rest, and so is the camera.
@@ -90,6 +92,7 @@ export const GiftScene = memo(function GiftScene(p: GiftSceneProps): JSX.Element
         peeled={p.peeled}
         onPull={p.onPull}
         onPeel={p.onPeel}
+        onResend={(tiles) => line.send({ t: 'peel', tiles })}
         onLidOpen={() => beats.climax()}
         onLightsUp={beats.lightsUp}
         onRevealDone={nothing}

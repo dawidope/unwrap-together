@@ -1,4 +1,4 @@
-import { BOX_FACES, TILE_GRID } from '../../../shared/rules'
+import { BOX_FACES, TILE_COUNT, TILE_GRID } from '../../../shared/rules'
 
 const PER_FACE = TILE_GRID * TILE_GRID
 
@@ -68,4 +68,16 @@ export function mirrorTile(id: number): number {
   const row = Math.floor((id % PER_FACE) / TILE_GRID)
   const col = id % TILE_GRID
   return tileId((face + 2) % 4, row, TILE_GRID - 1 - col)
+}
+
+/**
+ * Tiles this screen has taken off that the room's list does not have: torn
+ * while the line was down or the room was paused, or still on their way.
+ * Sorted. The room ignores tiles it already has, so sending them again is safe.
+ */
+export function missingTiles(isOff: (id: number) => boolean, room: readonly number[]): number[] {
+  const known = new Set(room)
+  const missing: number[] = []
+  for (let id = 0; id < TILE_COUNT; id++) if (isOff(id) && !known.has(id)) missing.push(id)
+  return missing
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TILE_COUNT } from '../../../shared/rules'
-import { mirrorTile, tileFromUV, tileId, tilesAlongStroke } from './tiles'
+import { mirrorTile, missingTiles, tileFromUV, tileId, tilesAlongStroke } from './tiles'
 
 describe('tileId', () => {
   it('tileId bounds', () => {
@@ -73,5 +73,18 @@ describe('mirrorTile', () => {
     expect(mirrorTile(tileId(3, 7, 0))).toBe(tileId(1, 7, 7))
     expect(mirrorTile(mirrorTile(tileId(1, 4, 3)))).toBe(tileId(1, 4, 3))
     expect(mirrorTile(tileId(4, 3, 3))).toBe(-1)
+  })
+})
+
+describe('missingTiles', () => {
+  it('lists the tiles off here that the room does not have, sorted', () => {
+    const off = new Set([7, 3, 300, 12])
+    expect(missingTiles((id) => off.has(id), [3, 12, 40])).toEqual([7, 300])
+  })
+
+  it('is empty when the room has everything, and ignores ids out of range', () => {
+    const off = new Set([1, 2])
+    expect(missingTiles((id) => off.has(id), [2, 1])).toEqual([])
+    expect(missingTiles((id) => id === -1 || id === TILE_COUNT, [])).toEqual([])
   })
 })

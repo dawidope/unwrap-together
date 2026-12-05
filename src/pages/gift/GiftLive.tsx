@@ -240,6 +240,7 @@ export function GiftLive(p: {
           live={live}
           phase={room.phase}
           paused={room.paused}
+          online={p.online}
           joined={joined}
           peeled={room.peeled}
           line={line}

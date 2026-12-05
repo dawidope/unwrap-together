@@ -16,7 +16,7 @@ import { createPaper } from './peelMaterial'
 import { Ribbon, createRibbon } from './Ribbon'
 import { createRings } from './rings'
 import { createTearing } from './tearing'
-import { tilesAlongStroke } from './tiles'
+import { missingTiles, tilesAlongStroke } from './tiles'
 
 /** The part of the room's phase the box cares about. */
 export type BoxPhase = 'together' | 'open' | 'reveal'
@@ -37,6 +37,11 @@ export type BoxProps = {
   onPull(amount: number): void
   /** The recipient's new tiles, batched every 100 ms. */
   onPeel(tiles: number[]): void
+  /**
+   * Tiles already counted by `onPeel` that the room has not got (they were torn while the line was
+   * down, or the room was paused): to be sent to the room again, and counted nowhere else.
+   */
+  onResend?(tiles: number[]): void
   /** The lid has come to rest. Fires at once if the box is mounted in `reveal`. */
   onRevealDone(): void
   /** The lid pops: the beat for the chime, the slow motion, hiding the HUD. */
@@ -154,10 +159,17 @@ function BoxOfLook(p: BoxProps) {
   }
 
   // The room's list of peeled tiles is the truth: whatever it has and this screen has not, comes off.
+  // And the other way round: a tile comes off here at once, so what the room missed (the line was
+  // down, the room was paused) can never be torn again. The one who peels sends those once more.
   useEffect(() => {
-    const behind = (p.peeled ?? []).filter((id) => !parts.paper.isPeeled(id))
+    const room = p.peeled ?? []
+    const behind = room.filter((id) => !parts.paper.isPeeled(id))
     if (behind.length) theirPeel(behind)
-    // Only when the list itself changes.
+    if (p.role === 'recipient' && p.phase === 'open') {
+      const lost = missingTiles(parts.paper.isPeeled, room)
+      if (lost.length) props.current.onResend?.(lost)
+    }
+    // Only when the list itself changes: every state from the room, a welcome after a reconnect.
   }, [p.peeled, parts])
 
   // What the room says happened.
@@ -216,7 +228,8 @@ function BoxOfLook(p: BoxProps) {
       },
       move(x, y) {
         if (parts.hands.grabbed) parts.hands.drag(x, y, group.current!, view.current)
-        else if (state.stroking) stroke(x, y)
+        // A finger already on the paper stops tearing when the opening pauses or the line goes down.
+        else if (state.stroking && props.current.interactive) stroke(x, y)
       },
       up() {
         if (parts.hands.letGo(props.current.role)) props.current.onPull(0)

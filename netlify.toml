@@ -24,3 +24,6 @@ status = 200
 from = "/g/*"
 to = "/index.html"
 status = 200
+
+[server]
+includedFiles = ["server/assets/**"]

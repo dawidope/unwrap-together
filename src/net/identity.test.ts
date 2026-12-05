@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { clientId, rememberGiverKey, giverKeyFor } from './identity'
 
 function memStore(): Storage {
@@ -14,6 +14,17 @@ function memStore(): Storage {
 }
 
 describe('identity', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('clientId works without crypto.randomUUID', () => {
+    vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
+    expect((crypto as Crypto).randomUUID).toBeUndefined()
+    const s = memStore()
+    const id = clientId(s)
+    expect(id).toMatch(/^[0-9a-f]{32}$/)
+    expect(clientId(s)).toBe(id)
+  })
+
   it('clientId is per tab', () => {
     const a = memStore(), b = memStore()
     const ia = clientId(a)

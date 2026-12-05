@@ -1,7 +1,13 @@
+/** randomUUID only exists in secure contexts; getRandomValues works on plain-http LAN origins too. */
+function newClientId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 export function clientId(storage: Storage = sessionStorage): string {
   let id = storage.getItem('ut.clientId')
   if (!id) {
-    id = crypto.randomUUID()
+    id = newClientId()
     storage.setItem('ut.clientId', id)
   }
   return id

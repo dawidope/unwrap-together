@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { RIBBON_THRESHOLD, clamp01 } from '../../shared/rules'
 import { FrameBubble } from './FrameBubble'
 
@@ -29,14 +29,17 @@ function ElfMark() {
  */
 export function PresenceLine(p: {
   you: { name: string; frame?: Blob }
-  partner: { name: string; online: boolean; frame?: Blob; isElf?: boolean }
+  /** `portrait` stands in the partner's frame while the elf holds their seat. */
+  partner: { name: string; online: boolean; frame?: Blob; isElf?: boolean; portrait?: ReactNode }
   tension?: { you: number; partner: number }
 }): JSX.Element {
   const { you, partner, tension } = p
   const t = tension && { you: clamp01(tension.you), partner: clamp01(tension.partner) }
   const mark = `${RIBBON_THRESHOLD * 50}%`
   const status = partner.online ? (partner.isElf ? 'stand-in' : 'here') : 'not here yet'
-  const label = `${you.name}, you, and ${partner.name}, ${status}` +
+  // A demo's recipient is simply called "You": say it once.
+  const self = you.name.trim().toLowerCase() === 'you' ? 'You' : `${you.name} · you`
+  const label = `${self.replace(' ·', ',')}, and ${partner.name}, ${status}` +
     (t ? `. Grip: you ${Math.round(t.you * 100)}, ${partner.name} ${Math.round(t.partner * 100)}` : '')
 
   return (
@@ -56,12 +59,16 @@ export function PresenceLine(p: {
           <div className={partner.online ? 'ut-thread' : 'ut-thread ut-wait'} />
         )}
         <div className="ut-chip-wrap">
-          {partner.isElf && <ElfMark />}
-          <Chip person={partner} waiting={!partner.online} />
+          {partner.isElf && partner.online && partner.portrait ? partner.portrait : (
+            <>
+              {partner.isElf && <ElfMark />}
+              <Chip person={partner} waiting={!partner.online} />
+            </>
+          )}
         </div>
       </div>
       <div className="ut-pair-cap ut-mono" aria-hidden="true">
-        <span>{you.name} · you</span>
+        <span>{self}</span>
         <span>{partner.name}{partner.online ? (partner.isElf ? ' · stand-in' : '') : ' · not here yet'}</span>
       </div>
     </div>

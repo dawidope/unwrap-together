@@ -37,23 +37,6 @@ function rememberDemoKey(id: string, key: string): void {
   try { sessionStorage.setItem(`ut.demoKey.${id}`, key) } catch { /* private mode: the demo still plays, without the QR */ }
 }
 
-const STYLE = `
-.ut-demo{min-height:var(--screen-h);background:var(--seamless);display:flex;flex-direction:column;
-  padding:calc(var(--safe-t) + 18px) var(--gutter) calc(var(--safe-b) + 24px)}
-.ut-demo-mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
-.ut-demo-no{font-family:var(--mono);font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--graphite)}
-.ut-demo-line{font-family:var(--serif);font-weight:300;font-size:30px;line-height:1.08;letter-spacing:-.02em;margin:6px 0 0;max-width:15em}
-.ut-demo-hair{position:relative;width:min(240px,60vw);height:1px;background:var(--hair);overflow:hidden;margin-top:6px}
-.ut-demo-hair::after{content:"";position:absolute;inset:0;background:var(--ink);transform:translateX(-100%);
-  animation:ut-demo-run 1.9s cubic-bezier(.45,.05,.3,1) infinite}
-@keyframes ut-demo-run{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
-.ut-demo-retry{min-height:48px;padding:0 22px;margin-top:8px;border-radius:3px;background:var(--ink);color:var(--paper);
-  font:600 15px/1 var(--sans);border:0;cursor:pointer}
-.ut-demo-retry:focus-visible{outline:2px solid var(--cinnabar);outline-offset:3px}
-.ut-demo-home{font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--onset);
-  text-underline-offset:4px;padding:12px}
-`
-
 /** `/demo`: wraps a demo gift and walks the visitor into it as the recipient; the elf takes the other end. */
 export default function Demo() {
   const navigate = useNavigate()
@@ -86,7 +69,6 @@ export default function Demo() {
 
   return (
     <main className="ut ut-demo">
-      <style>{STYLE}</style>
       <header className="ut-wordmark"><Link to="/" style={{ textDecoration: 'none' }}>Unwrap <em>Together</em></Link></header>
       <div className="ut-demo-mid">
         <ElfPortrait size={96} live={!error} />

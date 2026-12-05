@@ -5,13 +5,16 @@ import { getGift } from '../../lib/api'
 import { Stage } from '../../scene/Stage'
 import { roomEvents } from '../../net/events'
 import { CameraToggle } from '../../ui/CameraToggle'
+import { DemoBanner } from '../../ui/DemoBanner'
+import { Hint } from '../../ui/Hint'
 import { HudBox } from '../../ui/HudBox'
 import { HudPinata, type HudPinataHandle } from '../../ui/HudPinata'
 import { Letterbox } from '../../ui/Letterbox'
 import { Lobby } from '../../ui/Lobby'
 import { Reveal } from '../../ui/Reveal'
 import { GiftScene } from './GiftScene'
-import { resetLive } from './liveStore'
+import { LiveElf } from './LiveElf'
+import { markActed, resetLive } from './liveStore'
 import { Presence } from './Presence'
 import { useCamera, useReactionClip } from './useCamera'
 import type { RoomLine } from './useGiftRoom'
@@ -30,6 +33,32 @@ const day = (iso: string | undefined) => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null
 }
 
+/** What the captions call the stand-in on the rope. */
+const ELF = 'The elf'
+/** How long the word about who has the elf's end stays up, in ms. */
+const TOAST_MS = 3200
+
+/**
+ * What the two ends are called on this screen. A demo gift is "from The Elves, to You", which
+ * reads wrong in every caption that says who does what, so a demo names the ends by what they are.
+ */
+function cast(gift: GiftPublic, room: RoomState, you: Role): { from: string; to: string } {
+  if (!gift.demo) return { from: gift.from, to: gift.to }
+  if (you === 'giver') return { from: 'You', to: 'The other screen' }
+  const from = !room.bot && room.seats.giver ? 'Your phone' : ELF
+  return { from, to: you === 'recipient' ? 'You' : 'The guest' }
+}
+
+/** The giver's link of a demo gift, if `/demo` left its key on this device. */
+function demoGiverLink(id: string): string | undefined {
+  try {
+    const key = sessionStorage.getItem(`ut.demoKey.${id}`)
+    return key ? `${location.origin}/g/${id}?k=${encodeURIComponent(key)}` : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * A gift, from the waiting room to the print in the light. One Stage for the
  * whole visit; the room's phase and the scene's beats decide what stands on
@@ -42,6 +71,8 @@ export function GiftLive(p: {
   gift: GiftPublic
   room: RoomState
   online: boolean
+  /** Walked in from `/demo` (`?demo=1`): on a demo gift, show the banner that hands the elf's end to a phone. */
+  demoRun?: boolean
 }): JSX.Element {
   const { line, you, gift, room } = p
   // Decided once: we are here for the opening, or we came back to something already open.
@@ -51,10 +82,14 @@ export function GiftLive(p: {
   const { beats, calls, opening, revealing } = stage
 
   const partnerRole = you === 'giver' ? 'recipient' : you === 'recipient' ? 'giver' : null
-  const me = you === 'giver' ? gift.from : gift.to
-  const partner = you === 'giver' ? gift.to : gift.from
+  const demo = !!gift.demo
+  const names = cast(gift, room, you)
+  const elf = room.bot && partnerRole === 'giver'
+  const me = you === 'giver' ? names.from : names.to
+  // The presence line keeps the elves' own name; the captions call the one on the rope "the elf".
+  const partner = you === 'giver' ? names.to : names.from === ELF ? gift.from : names.from
   const partnerOnline = partnerRole ? room.seats[partnerRole] : false
-  const missing = room.paused ? (!room.seats.giver ? gift.from : gift.to) : undefined
+  const missing = room.paused ? (!room.seats.giver ? names.from : names.to) : undefined
 
   // Frames, grips and the peel count live in their own store; it starts and ends empty with the visit.
   useLayoutEffect(() => {
@@ -140,12 +175,32 @@ export function GiftLive(p: {
     }
   }, [live, gift.id, gift.openedAt])
 
+  // A demo: a person has the giver's end, or the elf does. Say so when it changes hands.
+  const human = demo && !room.bot && room.seats.giver
+  const [demoLink] = useState(() => (demo && p.demoRun && you === 'recipient' ? demoGiverLink(gift.id) : undefined))
+  const [toast, setToast] = useState<string>()
+  const wasHuman = useRef<boolean | null>(you === 'giver' ? null : human)
+  useEffect(() => {
+    if (!demo || !live || wasHuman.current === human) return
+    const first = wasHuman.current === null
+    wasHuman.current = human
+    // The giver's own screen is told once, on arrival; the other one on every change of hands.
+    if (first && !human) return
+    setToast(human ? `You took the ${gift.mode === 'box' ? 'ribbon' : 'rope'} from the elf` : 'The elf is back')
+  }, [demo, live, human, gift.mode])
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(undefined), TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [toast])
+
   const onRope = useCallback((x: number, y: number) => hud.current?.rope(x, y), [])
   const { pulled, peeledMore } = box
   const onPull = useCallback(
     (amount: number) => {
       line.send({ t: 'pull', amount })
       pulled(amount)
+      if (amount > 0) markActed('pull')
     },
     [line, pulled],
   )
@@ -153,6 +208,7 @@ export function GiftLive(p: {
     (tiles: number[]) => {
       line.send({ t: 'peel', tiles })
       peeledMore(tiles)
+      markActed('peel')
     },
     [line, peeledMore],
   )
@@ -161,12 +217,21 @@ export function GiftLive(p: {
   const inFilm = beats.climax && !beats.lit
   const hudPhase = room.phase === 'together' ? 'together' : 'open'
   const gauge = gift.mode === 'box' && opening && room.phase === 'together' && you !== 'spectator' && !room.paused
+  // The banner is for the one the elf plays with, while there is still an end to take.
+  // (With the box that is the ribbon; once it is off, the giver only watches.)
+  const banner = demo && !!p.demoRun && you === 'recipient' && opening && !human &&
+    (gift.mode === 'pinata' || room.phase === 'together')
+  // One line for a first-timer whose hands have not found the gesture yet.
+  const hint = you !== 'recipient' || !opening || room.paused
+    ? null
+    : gift.mode === 'pinata' ? (room.phase === 'open' ? 'swing' as const : null)
+      : room.phase === 'together' ? 'pull' as const : 'peel' as const
   const caption = live
     ? `Opened together${openedAt ? ` · ${openedAt}` : ''}`
     : day(openedOn) ? `Opened on ${day(openedOn)}` : 'Opened together'
 
   return (
-    <main className={`ut ut-gift${dark ? ' ut-on-dark' : ''}${room.paused ? ' ut-paused' : ''}`}>
+    <main className={`ut ut-gift${dark ? ' ut-on-dark' : ''}${room.paused ? ' ut-paused' : ''}${banner ? ' ut-has-demob' : ''}`}>
       <Stage set={stage.set} dim={stage.dim} dolly={stage.dolly} cameraTarget={stage.aim} cameraEase={stage.ease}>
         <GiftScene
           gift={gift}
@@ -207,11 +272,11 @@ export function GiftLive(p: {
             </div>
           </div>
           {you === 'spectator' ? (
-            <p className="ut-watching ut-mono">You are watching · {gift.from} and {gift.to} {live ? 'are opening it' : 'opened it'}</p>
+            <p className="ut-watching ut-mono">You are watching · {names.from} and {names.to} {live ? 'are opening it' : 'opened it'}</p>
           ) : !live && !partnerOnline ? null : (
             <Presence
               you={{ name: me, role: you }}
-              partner={{ name: partner, role: partnerRole!, online: partnerOnline, isElf: room.bot && partnerRole === 'giver' }}
+              partner={{ name: partner, role: partnerRole!, online: partnerOnline, isElf: elf }}
               gauge={gauge}
             />
           )}
@@ -223,8 +288,8 @@ export function GiftLive(p: {
           <Lobby
             role={you}
             partner={partner}
-            from={gift.from}
-            to={gift.to}
+            from={names.from}
+            to={names.to}
             recipientLink={`${location.origin}/g/${gift.id}`}
             roomCode={`${gift.id.slice(0, 3)}-${gift.id.slice(3, 6)}`.toUpperCase()}
             cameraOn={camera.on}
@@ -233,10 +298,16 @@ export function GiftLive(p: {
 
         {(opening || (revealing && !beats.lit)) && (
           <div className={inFilm || revealing ? 'ut-hud-wrap ut-off' : 'ut-hud-wrap'}>
+            {(hint || banner) && (
+              <div className="ut-assist">
+                {hint && <Hint key={hint} act={hint} />}
+                {banner && <DemoBanner mode={gift.mode} link={demoLink} portrait={<LiveElf size={44} />} />}
+              </div>
+            )}
             {gift.mode === 'pinata' ? (
-              <HudPinata ref={hud} role={you} phase={hudPhase} waitingFor={missing} from={gift.from} to={gift.to} {...pinata} />
+              <HudPinata ref={hud} role={you} phase={hudPhase} waitingFor={missing} from={names.from} to={names.to} {...pinata} />
             ) : (
-              <HudBox role={you} phase={hudPhase} waitingFor={missing} from={gift.from} to={gift.to} />
+              <HudBox role={you} phase={hudPhase} waitingFor={missing} from={names.from} to={names.to} />
             )}
           </div>
         )}
@@ -244,8 +315,9 @@ export function GiftLive(p: {
         {(!live || beats.done) && (
           <Reveal
             role={you}
-            from={gift.from}
-            to={gift.to}
+            from={names.from}
+            to={names.to}
+            demo={demo}
             giftId={gift.id}
             caption={caption}
             note={live && gift.mode === 'box' ? gift.note : undefined}
@@ -256,6 +328,7 @@ export function GiftLive(p: {
         )}
       </div>
 
+      {toast && <p className="ut-toast ut-mono" role="status">{toast}</p>}
       <Letterbox on={inFilm} slow={beats.slow} />
     </main>
   )

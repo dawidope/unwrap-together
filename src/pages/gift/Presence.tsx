@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { PresenceLine } from '../../ui/PresenceLine'
+import { LiveElf } from './LiveElf'
 import { useLive } from './liveStore'
 
 /**
@@ -19,7 +20,7 @@ export function Presence(p: {
   return (
     <PresenceLine
       you={{ name: p.you.name, frame: mine }}
-      partner={{ name: p.partner.name, online: p.partner.online, frame: theirs, isElf: p.partner.isElf }}
+      partner={{ name: p.partner.name, online: p.partner.online, frame: theirs, isElf: p.partner.isElf, portrait: p.partner.isElf ? <LiveElf size={52} /> : undefined }}
       tension={p.gauge ? { you: grip[p.you.role], partner: grip[p.partner.role] } : undefined}
     />
   )

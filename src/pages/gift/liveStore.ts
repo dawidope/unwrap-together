@@ -15,13 +15,25 @@ export interface LiveState {
   pull: { giver: number; recipient: number }
   /** Tiles off the box. */
   peeled: number
+  /** What this screen's own hands have done at least once: the hints for a first-timer go away with it. */
+  acted: { swing: boolean; pull: boolean; peel: boolean }
 }
 
-const START: LiveState = { mine: undefined, theirs: undefined, pull: { giver: 0, recipient: 0 }, peeled: 0 }
+export type Act = keyof LiveState['acted']
+
+const START: LiveState = {
+  mine: undefined, theirs: undefined, pull: { giver: 0, recipient: 0 }, peeled: 0,
+  acted: { swing: false, pull: false, peel: false },
+}
 
 export const useLive = create<LiveState>(() => START)
 
 /** Back to nothing: for the start and the end of a visit. */
 export function resetLive(): void {
   useLive.setState(START)
+}
+
+/** This screen's hands have done it once; a no-op (no render) every time after. */
+export function markActed(act: Act): void {
+  useLive.setState((s) => (s.acted[act] ? s : { acted: { ...s.acted, [act]: true } }))
 }

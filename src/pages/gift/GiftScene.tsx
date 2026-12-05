@@ -5,6 +5,7 @@ import { Box } from '../../scene/box/Box'
 import { Pinata } from '../../scene/pinata/Pinata'
 import { Polaroid } from '../../scene/Polaroid'
 import { Turntable } from '../../scene/Turntable'
+import { markActed } from './liveStore'
 import type { RoomLine } from './useGiftRoom'
 import type { BeatCalls } from './useStageDriver'
 
@@ -59,7 +60,10 @@ export const GiftScene = memo(function GiftScene(p: GiftSceneProps): JSX.Element
         role={p.role}
         look={gift.look}
         interactive={seated && p.phase === 'open'}
-        onSwing={(s) => line.send({ t: 'swing', hit: s.hit, power: s.power })}
+        onSwing={(s) => {
+          line.send({ t: 'swing', hit: s.hit, power: s.power })
+          markActed('swing')
+        }}
         onRope={(x, y) => {
           line.send({ t: 'rope', x, y })
           p.onRope(x, y)

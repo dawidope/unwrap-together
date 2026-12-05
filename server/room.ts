@@ -64,6 +64,12 @@ export class Room {
 
   join(clientId: string, giverKeyValid: boolean): { role: Role; out: Outgoing[] } {
     const role: SeatRole = giverKeyValid ? 'giver' : 'recipient'
+    const held = this.seats.recipient
+    if (role === 'recipient' && this.phase !== 'lobby' && held.connected && held.clientId !== clientId) {
+      // opening already started: later guests only watch
+      this.connected.add(clientId)
+      return { role: 'spectator', out: [{ to: 'self', msg: { t: 'welcome', you: 'spectator', state: this.state(), gift: toPublic(this.gift) } }] }
+    }
     const other: SeatRole = role === 'giver' ? 'recipient' : 'giver'
     if (this.seats[other].clientId === clientId) this.seats[other] = { clientId: null, connected: false }
     this.seats[role] = { clientId, connected: true }
@@ -79,6 +85,7 @@ export class Room {
 
   leave(clientId: string): Outgoing[] {
     this.connected.delete(clientId)
+    this.heldSince = null
     for (const r of ['giver', 'recipient'] as const) {
       if (this.seats[r].clientId === clientId) this.seats[r].connected = false
     }

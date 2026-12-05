@@ -27,9 +27,8 @@ export interface SetTheme {
   fill: number
   /** Strength of the softbox environment. */
   env: number
-  /** Strength of the softbox environment with the lights down. */
-  envDimmed: number
-  shadow: { color: string; opacity: number }
+  /** How dark the ground shadow is, lit and with the lights down. */
+  shadow: { opacity: number; opacityDimmed: number }
 }
 
 const day: SetTheme = {
@@ -52,8 +51,7 @@ const day: SetTheme = {
   key: 3.7,
   fill: 0.5,
   env: 1,
-  envDimmed: 0.42,
-  shadow: { color: '#3A2F25', opacity: 0.6 },
+  shadow: { opacity: 0.8, opacityDimmed: 0.7 },
 }
 
 const evening: SetTheme = {
@@ -76,8 +74,7 @@ const evening: SetTheme = {
   key: 3.2,
   fill: 0.22,
   env: 0.5,
-  envDimmed: 0.26,
-  shadow: { color: '#000000', opacity: 0.6 },
+  shadow: { opacity: 0.85, opacityDimmed: 0.8 },
 }
 
 /** Every colour and light of the 3D set (spec §7.6, direction A "The Set"). */
@@ -92,10 +89,12 @@ export const sceneTheme = {
   fillLightColor: '#F1ECE4',
   /** Light from under the lid and from inside the piñata, 2700 K. */
   lidLight: '#FFD9A0',
-  /** The key light falls to this share while the gift is being opened. */
+  /** Key, fill and softboxes all fall to this share while the gift is being opened. */
   dimTo: 0.58,
   /** Time the lights take to go down or come back, in seconds. */
   dimSeconds: 0.6,
+  /** Time the camera takes to settle after a change of `dolly`, in seconds. */
+  dollySeconds: 1.6,
 
   /**
    * Bloom starts above the brightest lit paper (about 1.5 in scene-linear

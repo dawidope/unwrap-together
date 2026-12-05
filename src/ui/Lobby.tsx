@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react'
 import type { Role } from '../../shared/protocol'
+import { sfx } from '../audio/sfx'
 import { QrCode } from './QrCode'
 import { copyText } from '../lib/copyText'
 
@@ -21,6 +22,9 @@ export function Lobby(p: {
   cameraOn: boolean
 }): JSX.Element {
   const [said, setSaid] = useState<string>()
+  // "We'll chime" is only true once the browser lets us make a sound, which takes a tap.
+  const silent = useSyncExternalStore(sfx.subscribe, () => !sfx.running() && !sfx.muted())
+  const chime = silent ? 'Tap anywhere for sound' : 'we’ll chime'
   const timer = useRef<number>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
@@ -62,10 +66,12 @@ export function Lobby(p: {
           </div>
         </>
       ) : (
-        <p className="ut-sub">{p.from} wrapped something for you. It only opens when you are both here; we’ll chime.</p>
+        <p className="ut-sub">
+          {p.from} wrapped something for you. It only opens when you are both here; {silent ? 'tap anywhere for sound, and we’ll chime.' : 'we’ll chime.'}
+        </p>
       )}
       <div className="ut-foot ut-mono" role="status">
-        <span>{said ?? (p.role === 'giver' ? `Keep this page open · we’ll chime` : `Room ${p.roomCode}`)}</span>
+        <span>{said ?? (p.role === 'giver' ? `Keep this page open · ${chime}` : `Room ${p.roomCode}`)}</span>
         {!said && <span>{p.cameraOn ? 'Camera on · frames are never stored' : 'Camera off'}</span>}
       </div>
     </section>

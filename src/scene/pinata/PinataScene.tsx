@@ -1,13 +1,16 @@
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useMemo, useRef, type JSX, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
 import { Matrix4, Vector3, type Group, type Material } from 'three'
 import type { LookId, Role } from '../../../shared/protocol'
 import { mulberry32 } from '../../../shared/rng'
 import { PINATA_HP, clamp01, clampUnit } from '../../../shared/rules'
 import { sfx } from '../../audio/sfx'
 import { roomEvents, type RoomEvent } from '../../net/events'
+import { Polaroid } from '../Polaroid'
 import { getQualityTier } from '../quality'
+import { playSlowMo, resetTimeScale, timeScale } from '../slowmo'
 import { FLOOR_Y, NO_SHADOW_LAYER, Stage } from '../Stage'
+import { Burst, type BurstHandle } from './BurstField'
 import { CrackField } from './cracks'
 import { createFringe, createTassels } from './fringe'
 import { attachInput } from './input'
@@ -33,6 +36,15 @@ const SHADOW_OPACITY = 0.5
 const OWN_TRAIL = '#EFEAE0'
 const THEIR_TRAIL = '#D9B878'
 
+/** Camera distance scale the owner of the Stage holds from the burst on: the slow push-in. */
+export const BURST_DOLLY = 0.82
+/** Real seconds from the burst until the polaroid starts to fall: just as time comes back. */
+const POLAROID_AT = 2.75
+const POLAROID_AT_QUICK = 0.5
+/** How far the empty rope is hauled up out of the frame, and how fast, in scene time. */
+const HOIST = 3.2
+const HOIST_RATE = 1.2
+
 const scratch = new Vector3()
 const scratchMatrix = new Matrix4()
 
@@ -44,7 +56,18 @@ type Props = {
   onSwing(s: { hit: boolean; power: number }): void
   /** The giver moved the rope; both axes in [-1, 1]. Throttled to 30 Hz. */
   onRope(x: number, y: number): void
+  /** The polaroid has landed (or, with no `gift`, the burst has played out). */
   onBurstDone(): void
+  /** What the star holds. Without it the burst plays and nothing lands. */
+  gift?: { photoUrl: string; message: string; from: string; note?: string }
+  /**
+   * Slow motion began (true) or ended (false). The owner of the Stage pushes
+   * the camera in to `BURST_DOLLY` when it begins and holds it there for the
+   * reveal. Not called with reduced motion.
+   */
+  onSlowMo?(active: boolean): void
+  /** The polaroid is about to touch down: bring the lights back up (Stage `dim` to 0). */
+  onRevealLights?(): void
 }
 
 /**
@@ -57,9 +80,22 @@ type Props = {
  * stage (the lab puts its stats there).
  */
 export function PinataScene(p: Props & { children?: ReactNode }): JSX.Element {
+  // The lab's stand-in for the page: it owns the Stage and applies the two beats of the burst.
+  const [pushed, setPushed] = useState(false)
+  const [lit, setLit] = useState(false)
   return (
-    <Stage set="evening" dim={p.interactive ? 1 : 0} cameraTarget={CAMERA_TARGET}>
-      <Pinata {...p} />
+    <Stage set="evening" dim={p.interactive && !lit ? 1 : 0} cameraTarget={CAMERA_TARGET} dolly={pushed ? BURST_DOLLY : 1}>
+      <Pinata
+        {...p}
+        onSlowMo={(active) => {
+          if (active) setPushed(true)
+          p.onSlowMo?.(active)
+        }}
+        onRevealLights={() => {
+          setLit(true)
+          p.onRevealLights?.()
+        }}
+      />
       {p.children}
     </Stage>
   )
@@ -78,6 +114,9 @@ function Pinata(p: Props) {
   const swing = useRef<Group>(null)
   const hook = useRef<Group>(null)
   const star = useRef<Group>(null)
+  const burst = useRef<BurstHandle>(null)
+  /** whole: the star hangs. burst: it has given way. fall: the polaroid is coming down. lit: the lights are back up. */
+  const [phase, setPhase] = useState<'whole' | 'burst' | 'fall' | 'lit'>('whole')
 
   // Everything that is built once: geometry, materials, the crack map, the trail.
   const parts = useMemo(() => {
@@ -129,8 +168,16 @@ function Pinata(p: Props) {
       swungY: 0,
       ropeSentAt: 0,
       ropeDirty: false,
-      /** Set when the room says the star has burst. Task 9 starts from here. */
+      /** Set when the room says the star has burst. */
       burstSeed: null as number | null,
+      /** Real seconds since the burst, and what has happened since. */
+      burstAge: 0,
+      quick: false,
+      falling: false,
+      revealed: false,
+      done: false,
+      /** How far the empty rope has been hauled up. */
+      hoist: 0,
     }),
     [],
   )
@@ -185,14 +232,31 @@ function Pinata(p: Props) {
           theirArc(Math.random() < 0.5 ? -1 : 1, false)
         }
       } else if (e.t === 'burst') {
-        // Task 9 takes over from here: the shards, the sweets, the slow motion.
-        // Until it exists the star stays whole and the burst is over at once.
+        if (state.burstSeed !== null || !star.current) return
         state.burstSeed = e.seed
-        props.current.onBurstDone()
+        // The star is gone in the same frame its pieces appear, where it was.
+        star.current.updateWorldMatrix(true, false)
+        burst.current?.fire(e.seed, star.current.matrixWorld)
+        star.current.visible = false
+        parts.tassels.visible = false
+        parts.shadow.visible = false
+        state.shake = 1
+        sfx.play('burst')
+        setPhase('burst')
+
+        state.quick = matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!state.quick) {
+          props.current.onSlowMo?.(true)
+          void playSlowMo().then(() => props.current.onSlowMo?.(false))
+        }
       }
     }
 
-    return roomEvents.on(onEvent)
+    const off = roomEvents.on(onEvent)
+    return () => {
+      off()
+      resetTimeScale()
+    }
   }, [parts, motion, state])
 
   // Fingers.
@@ -224,10 +288,24 @@ function Pinata(p: Props) {
     }
   }, [gl, parts, motion, state])
 
+  const revealLights = () => {
+    if (state.revealed) return
+    state.revealed = true
+    setPhase('lit')
+    props.current.onRevealLights?.()
+  }
+  const burstDone = () => {
+    if (state.done) return
+    state.done = true
+    props.current.onBurstDone()
+  }
+
   useFrame((_, delta) => {
     if (!swing.current || !hook.current || !star.current) return
-    const dt = Math.min(delta, 1 / 30)
-    if (dt <= 0) return
+    const real = Math.min(delta, 1 / 30)
+    if (real <= 0) return
+    // Scene time: it slows to a tenth while the star bursts.
+    const dt = real * timeScale.value
     const now = performance.now()
     const u = parts.uniforms
 
@@ -241,9 +319,26 @@ function Pinata(p: Props) {
     stepMotion(motion, dt)
     const t = motion.time
 
+    // After the burst: the polaroid, the lights, and the empty rope going up out of the picture.
+    if (state.burstSeed !== null) {
+      state.burstAge += real
+      state.hoist += (HOIST - state.hoist) * (1 - Math.exp(-dt * HOIST_RATE))
+      const fallAt = state.quick ? POLAROID_AT_QUICK : POLAROID_AT
+      if (!state.falling && state.burstAge >= fallAt) {
+        state.falling = true
+        setPhase('fall')
+      }
+      // With nothing to land, the beats still come, when the polaroid's would have.
+      if (!props.current.gift) {
+        const fall = state.quick ? 0.9 : 2.6
+        if (!state.revealed && state.burstAge >= fallAt + fall - 0.45) revealLights()
+        if (!state.done && state.burstAge >= fallAt + fall + 0.55) burstDone()
+      }
+    }
+
     const length = ROPE_LENGTH - motion.lift
     swing.current.rotation.set(motion.depth.angle, 0, motion.side.angle)
-    parts.rope.position.y = -length
+    parts.rope.position.y = -length + state.hoist
     hook.current.position.y = -length
     hook.current.rotation.set(motion.nod.x, motion.twist.x, motion.rock.x)
     const q = motion.squash.x
@@ -281,7 +376,7 @@ function Pinata(p: Props) {
     parts.cracks.update(dt)
 
     // A knock on the camera, two pixels at most. Moving the canvas leaves the Stage's framing alone.
-    state.shake *= Math.exp(-dt * 16)
+    state.shake *= Math.exp(-real * 16)
     if (state.shake > 0.02) {
       const x = SHAKE_PX * state.shake * Math.sin(t * 90)
       const y = SHAKE_PX * state.shake * Math.cos(t * 71)
@@ -310,6 +405,16 @@ function Pinata(p: Props) {
       <primitive object={parts.tassels} />
       <primitive object={parts.shadow} scale={[2.3, 1, 1.5]} />
       <primitive object={parts.trail.mesh} />
+      <Burst ref={burst} reveal={phase === 'lit'} />
+      {p.gift && (
+        <Polaroid
+          {...p.gift}
+          hold={phase === 'whole' || phase === 'burst'}
+          quick={state.quick}
+          settling={revealLights}
+          landed={burstDone}
+        />
+      )}
     </>
   )
 }

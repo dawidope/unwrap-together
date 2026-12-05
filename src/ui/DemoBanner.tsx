@@ -6,7 +6,7 @@ import { QrCode } from './QrCode'
  * The demo's caption: an elf has the other end, and a phone can take it. On
  * a wide screen it sits beside the scene like a catalogue caption, QR and
  * all; on a phone it is a chip in the bottom band that opens the same card
- * on tap. Without `link` (the demo key is not on this device) only the first
+ * on tap, as a sheet over the captions there, so the gift itself stays in view. Without `link` (the demo key is not on this device) only the first
  * sentence is left, and on a phone nothing.
  */
 export function DemoBanner(p: {
@@ -57,6 +57,7 @@ export function DemoBanner(p: {
           </p>
         </div>
         {p.link && <QrCode value={p.link} label={`QR code: take the ${rope ? 'rope' : 'ribbon'} on your phone`} />}
+        <button type="button" className="ut-demob-close ut-mono" onClick={() => setOpen(false)}>Close</button>
       </div>
     </aside>
   )

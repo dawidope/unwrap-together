@@ -5,7 +5,11 @@ import type { RateLimiter } from './ratelimit.ts'
 import type { Store } from './store.ts'
 
 export interface ApiDeps {
-  store: Store; now(): number; limiter: RateLimiter; ip(req: Request): string; demoPhoto(): Promise<ArrayBuffer>
+  store: Store; now(): number; ip(req: Request): string; demoPhoto(): Promise<ArrayBuffer>
+  /** Gifts people wrap. */
+  limiter: RateLimiter
+  /** Demo gifts count apart, and far more generously: a room of judges may share one address. */
+  demoLimiter: RateLimiter
 }
 
 export const MAX_PHOTO_BYTES = 2.5 * 1024 * 1024
@@ -56,7 +60,7 @@ async function postGift(req: Request, deps: ApiDeps) {
 async function postDemo(req: Request, url: URL, deps: ApiDeps) {
   const mode = url.searchParams.get('mode') ?? 'pinata'
   if (!MODES.includes(mode)) return err('Mode must be box or pinata.')
-  if (!deps.limiter.allow(deps.ip(req))) return err('Too many gifts, try again later.', 429)
+  if (!deps.demoLimiter.allow(deps.ip(req))) return err('Too many demo gifts, try again later.', 429)
   return createGift(
     deps,
     { mode: mode as Mode, look: 'bone-cinnabar', from: 'The Elves', to: 'You', message: DEMO_MESSAGE, demo: true },

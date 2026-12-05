@@ -33,8 +33,8 @@ const day = (iso: string | undefined) => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null
 }
 
-/** What the captions call the stand-in on the rope. */
-const ELF = 'The elf'
+/** What the captions call the stand-in on the rope. Lower case: these names are used mid-sentence ("Waiting for the elf…"). */
+const ELF = 'the elf'
 /** How long the word about who has the elf's end stays up, in ms. */
 const TOAST_MS = 3200
 
@@ -44,9 +44,9 @@ const TOAST_MS = 3200
  */
 function cast(gift: GiftPublic, room: RoomState, you: Role): { from: string; to: string } {
   if (!gift.demo) return { from: gift.from, to: gift.to }
-  if (you === 'giver') return { from: 'You', to: 'The other screen' }
-  const from = !room.bot && room.seats.giver ? 'Your phone' : ELF
-  return { from, to: you === 'recipient' ? 'You' : 'The guest' }
+  if (you === 'giver') return { from: 'You', to: 'the other screen' }
+  const from = !room.bot && room.seats.giver ? 'your phone' : ELF
+  return { from, to: you === 'recipient' ? 'You' : 'the guest' }
 }
 
 /** The giver's link of a demo gift, if `/demo` left its key on this device. */
@@ -104,7 +104,8 @@ export function GiftLive(p: {
     opening: room.phase === 'open' || revealing,
     lit: beats.lit,
   })
-  const giverClip = useGiverClip(gift.id, p.giverKey, you === 'giver' && (!live || beats.done))
+  // A demo's reaction never leaves the recipient's device, so there is no clip to ask for.
+  const giverClip = useGiverClip(gift.id, p.giverKey, !demo && you === 'giver' && (!live || beats.done))
   const pinata = usePinataProgress(room)
   const box = useBoxProgress(room, you)
   const hud = useRef<HudPinataHandle>(null)

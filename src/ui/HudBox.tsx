@@ -59,7 +59,7 @@ export function HudBox(p: {
     <section className="ut-hud" aria-label="Box">
       <div className="ut-roles ut-mono"><span>Step 2 of 3 · Paper</span></div>
       <h2 className="ut-hud-title">
-        {p.role === 'recipient' ? 'Peel the paper.' : <><em>{p.to}</em> is unwrapping…</>}
+        {p.role === 'recipient' ? 'Peel the paper.' : <><em>{p.to.charAt(0).toUpperCase() + p.to.slice(1)}</em> is unwrapping…</>}
       </h2>
       <div className="ut-peelbar" role="img" aria-label={`${pct(off)} percent of the paper is off`}><i style={{ width: `${off * 100}%` }} /></div>
       <div className="ut-gauge-cap ut-mono">

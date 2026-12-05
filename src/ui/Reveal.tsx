@@ -71,14 +71,14 @@ export function Reveal(p: {
   consent?: { frames: string[]; onDone(outcome: 'sent' | 'deleted'): void }
   /** The clip the recipient sent, for the giver. */
   clip?: string[] | null
-  /** A demo: there is nobody to wrap one back for, so the way on is a gift of your own. */
+  /** A demo: nobody real to name or wrap one back for, and nothing is uploaded; every way on is a fresh gift of your own. */
   demo?: boolean
 }): JSX.Element {
   const { floats, add } = useFloats()
   const [picked, setPicked] = useState<string>()
   const [answered, setAnswered] = useState(false)
   // While the question about the clip is open it has the floor: the row comes back once it is answered.
-  const asking = !!p.consent && !answered
+  const asking = !!p.consent && !answered && !p.demo
   const watching = p.role === 'spectator'
   const back = p.role === 'giver'
     ? `/new?from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}`
@@ -112,7 +112,20 @@ export function Reveal(p: {
         ))}
       </div>
 
-      {p.consent ? (
+      {p.demo ? (
+        // A demo names nobody real and uploads nothing: one calm line about the clip, and the way to a gift of your own.
+        <>
+          {p.consent && (
+            <p className="ut-demo-clip" role="note">
+              In a real gift, these 3 seconds go to the giver — only if you tap Send. Nothing was uploaded.
+            </p>
+          )}
+          <Link className="ut-btn ut-btn-line ut-back" to="/new" onClick={startFresh}>
+            <span>Wrap a real one<small>for someone far away · it takes two to open</small></span>
+            <span className="ut-arrow">→</span>
+          </Link>
+        </>
+      ) : p.consent ? (
         <div className="ut-sheet">
           <ConsentStrip
             frames={p.consent.frames}
@@ -123,9 +136,7 @@ export function Reveal(p: {
               p.consent?.onDone(outcome)
             }}
           />
-          {answered && (p.demo
-            ? <Link className="ut-textlink" to="/new" onClick={startFresh}><span>Wrap a real one →</span></Link>
-            : <Link className="ut-textlink" to={back}><span>Wrap one back for {p.from} →</span></Link>)}
+          {answered && <Link className="ut-textlink" to={back}><span>Wrap one back for {p.from} →</span></Link>}
         </div>
       ) : p.clip && p.clip.length > 0 ? (
         <div className="ut-sheet ut-sheet-clip">
@@ -136,9 +147,9 @@ export function Reveal(p: {
             <Link className="ut-textlink" to={back}><span>Wrap another →</span></Link>
           </div>
         </div>
-      ) : watching || p.demo ? (
+      ) : watching ? (
         <Link className="ut-btn ut-btn-line ut-back" to="/new" onClick={startFresh}>
-          <span>{p.demo ? 'Wrap a real one' : 'Wrap a gift'}<small>{p.demo ? 'for someone far away · it takes two to open' : 'some gifts take two to open'}</small></span>
+          <span>Wrap a gift<small>some gifts take two to open</small></span>
           <span className="ut-arrow">→</span>
         </Link>
       ) : (

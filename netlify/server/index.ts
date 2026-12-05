@@ -17,6 +17,7 @@ const deps: ApiDeps = {
   store,
   now,
   limiter: new RateLimiter(20, 3_600_000, now),
+  demoLimiter: new RateLimiter(120, 3_600_000, now),
   ip: (req) => {
     try {
       const ip = getContext().ip

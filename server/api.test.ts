@@ -5,12 +5,13 @@ import { RateLimiter } from './ratelimit.ts'
 import { sha256Hex } from '../shared/ids.ts'
 import type { GiftRecord } from './gift.ts'
 
-function setup(limit = 20) {
+function setup(limit = 20, demoLimit = 120) {
   const store = new MemoryStore()
   const deps: ApiDeps = {
     store,
     now: () => 1_700_000_000_000,
     limiter: new RateLimiter(limit, 3_600_000, () => 1_700_000_000_000),
+    demoLimiter: new RateLimiter(demoLimit, 3_600_000, () => 1_700_000_000_000),
     ip: () => '1.1.1.1',
     demoPhoto: async () => new Uint8Array([1, 2, 3]).buffer,
   }
@@ -121,6 +122,23 @@ describe('api', () => {
   it('non-api path returns null', async () => {
     const { deps } = setup()
     expect(await handleApi(new Request('http://x/g/abc'), deps)).toBeNull()
+  })
+
+  it('demo has its own rate limit', async () => {
+    const { deps } = setup()
+    const demo = () => handleApi(json('/api/demo', 'POST'), deps)
+    // Wrapping gifts to the limit leaves the demo open…
+    for (let i = 0; i < 20; i++) expect((await handleApi(post(form()), deps))!.status).toBe(201)
+    expect((await handleApi(post(form()), deps))!.status).toBe(429)
+    // …for 120 demos an hour from one address, and not one more.
+    for (let i = 0; i < 120; i++) expect((await demo())!.status).toBe(201)
+    expect((await demo())!.status).toBe(429)
+  })
+
+  it('demos do not use up the gift limit', async () => {
+    const { deps } = setup()
+    for (let i = 0; i < 30; i++) expect((await handleApi(json('/api/demo', 'POST'), deps))!.status).toBe(201)
+    expect((await handleApi(post(form()), deps))!.status).toBe(201)
   })
 
   it('demo gift, photo, health', async () => {

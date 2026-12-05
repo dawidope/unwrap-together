@@ -171,3 +171,60 @@ describe('Rooms', () => {
     expect(rooms.roomCount()).toBe(0)
   })
 })
+
+describe('Rooms robustness', () => {
+  it('elf returns when the human giver leaves a demo gift', async () => {
+    const g = await makeGift({ mode: 'pinata', demo: true })
+    const rec = await join(g.id, 'r')
+    await vi.advanceTimersByTimeAsync(4000)
+    const giver = await join(g.id, 'g', KEY)
+    await vi.advanceTimersByTimeAsync(500)
+    giver.disconnect()
+    await vi.advanceTimersByTimeAsync(100)
+    const states = rec.msgs().filter((m) => m.t === 'state')
+    expect(states.at(-1)).toMatchObject({ state: { bot: true } })
+    const before = rec.msgs().filter((m) => m.t === 'rope').length
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(rec.msgs().filter((m) => m.t === 'rope').length).toBeGreaterThan(before)
+  })
+
+  it('a socket closing during hello does not leak the room', async () => {
+    const g = await makeGift()
+    const s = new FakeSocket()
+    const p = rooms.attach(g.id, s)
+    s.emitJson({ t: 'hello', clientId: 'c' })
+    s.disconnect()
+    await p
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(rooms.roomCount()).toBe(0)
+  })
+
+  it('closes 1011 on a store error during hello', async () => {
+    const g = await makeGift()
+    vi.spyOn(store, 'getSnapshot').mockRejectedValue(new Error('boom'))
+    const s = new FakeSocket()
+    const p = rooms.attach(g.id, s)
+    s.emitJson({ t: 'hello', clientId: 'c' })
+    await p
+    expect(s.closed?.code).toBe(1011)
+  })
+
+  it('retries the snapshot after a failed write', async () => {
+    const g = await makeGift()
+    const spy = vi.spyOn(store, 'putSnapshot').mockRejectedValueOnce(new Error('boom'))
+    await join(g.id, 'g', KEY)
+    await join(g.id, 'r')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect((await store.getSnapshot(g.id))?.phase).toBe('together')
+  })
+
+  it('relays frames sent as Blob', async () => {
+    const g = await makeGift()
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    giver.emit(new Blob([new Uint8Array([4, 2])]) as unknown as Uint8Array)
+    await vi.advanceTimersByTimeAsync(10)
+    expect([...rec.frames()[0]]).toEqual([0, 4, 2])
+  })
+})

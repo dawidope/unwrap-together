@@ -9,7 +9,7 @@ import type { Store } from './store'
 export interface SocketLike {
   send(data: string | Uint8Array): void
   close(code?: number, reason?: string): void
-  addEventListener(type: 'message', fn: (e: { data: string | ArrayBuffer | Uint8Array }) => void): void
+  addEventListener(type: 'message', fn: (e: { data: string | ArrayBuffer | Uint8Array | Blob }) => void): void
   addEventListener(type: 'close', fn: () => void): void
 }
 
@@ -90,12 +90,14 @@ export class Rooms {
         resolve()
       }
 
-      const process = async (data: string | ArrayBuffer | Uint8Array) => {
+      const process = async (raw: string | ArrayBuffer | Uint8Array | Blob) => {
         if (closed) return
-        if (typeof data !== 'string') {
-          if (entry && client.clientId !== null) this.relayFrame(entry, client, new Uint8Array(data as ArrayBuffer))
+        if (typeof raw !== 'string') {
+          const bin = typeof Blob !== 'undefined' && raw instanceof Blob ? await raw.arrayBuffer() : raw
+          if (entry && client.clientId !== null) this.relayFrame(entry, client, new Uint8Array(bin as ArrayBuffer))
           return
         }
+        const data = raw
         let msg: ClientMsg
         try { msg = JSON.parse(data) } catch { sendJson(socket, { t: 'error', code: 'bad_message' }); return }
         if (typeof msg !== 'object' || msg === null || typeof msg.t !== 'string') {
@@ -116,10 +118,14 @@ export class Rooms {
             return
           }
           const e = await this.load(gift.id)
-          if (closed || !e) { resolve(); return }
+          if (closed || !e) {
+            if (e) this.scheduleDrop(e)
+            resolve()
+            return
+          }
           client.clientId = msg.clientId
           const valid = typeof msg.giverKey === 'string' && (await sha256Hex(msg.giverKey)) === e.room.gift.giverKeyHash
-          if (closed) { resolve(); return }
+          if (closed) { this.scheduleDrop(e); resolve(); return }
           entry = e
           this.join(e, client, valid)
           resolve()
@@ -131,7 +137,12 @@ export class Rooms {
       }
 
       socket.addEventListener('message', (e) => {
-        queue = queue.then(() => process(e.data)).catch(() => { /* keep socket alive */ })
+        queue = queue.then(() => process(e.data)).catch(() => {
+          if (client.clientId === null && !closed) {
+            try { socket.close(1011, 'Server error') } catch { /* already closed */ }
+            resolve()
+          }
+        })
       })
       socket.addEventListener('close', onClose)
     })
@@ -195,16 +206,21 @@ export class Rooms {
     const stillThere = [...entry.clients].some((c) => c.clientId === client.clientId)
     if (stillThere) return
     this.route(entry, null, entry.room.leave(client.clientId))
+    this.syncBot(entry, null)
     this.afterActivity(entry)
-    if (entry.room.isEmpty() && !entry.dropTimer) {
+    this.scheduleDrop(entry)
+  }
+
+  private scheduleDrop(entry: Entry): void {
+    if (entry.dropTimer || !entry.room.isEmpty()) return
+    this.persist(entry)
+    entry.dropTimer = (this.deps.setTimeout ?? setTimeout)(() => {
+      entry.dropTimer = null
+      if (!entry.room.isEmpty()) return
       this.persist(entry)
-      entry.dropTimer = (this.deps.setTimeout ?? setTimeout)(() => {
-        if (!entry.room.isEmpty()) return
-        this.persist(entry)
-        ;(this.deps.clearInterval ?? clearInterval)(entry.interval)
-        this.entries.delete(entry.room.gift.id)
-      }, EMPTY_DROP_MS)
-    }
+      ;(this.deps.clearInterval ?? clearInterval)(entry.interval)
+      this.entries.delete(entry.room.gift.id)
+    }, EMPTY_DROP_MS)
   }
 
   private tick(entry: Entry): void {
@@ -247,10 +263,15 @@ export class Rooms {
 
   private persist(entry: Entry): void {
     const room = entry.room
+    const prevPhase = entry.lastPhase
     entry.lastPhase = room.state().phase
     entry.lastPersistAt = this.deps.now()
     room.dirty = false
-    void this.deps.store.putSnapshot(room.gift.id, room.snapshot()).catch(() => {})
+    void this.deps.store.putSnapshot(room.gift.id, room.snapshot()).catch(() => {
+      room.dirty = true // retry on the next tick
+      entry.lastPhase = prevPhase
+      entry.lastPersistAt = 0
+    })
   }
 
   private afterActivity(entry: Entry): void {

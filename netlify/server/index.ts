@@ -16,7 +16,7 @@ const demoPhotoPath = fileURLToPath(new URL('../../server/assets/demo-photo.jpg'
 const deps: ApiDeps = {
   store,
   now,
-  limiter: new RateLimiter(30, 3_600_000, now),
+  limiter: new RateLimiter(20, 3_600_000, now),
   ip: (req) => {
     try {
       const ip = getContext().ip
@@ -34,6 +34,7 @@ export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url)
   if (req.headers.get('upgrade')?.toLowerCase() === 'websocket' && url.pathname === '/ws') {
     const { socket, response } = upgradeWebSocket(req)
+    if ('binaryType' in socket) (socket as { binaryType: string }).binaryType = 'arraybuffer'
     void rooms.attach(url.searchParams.get('gift'), socket as unknown as SocketLike)
     return response
   }

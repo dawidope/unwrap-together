@@ -19,24 +19,25 @@ setTimeScaleSource(() => timeScale.value)
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const
 
 /**
- * Browsers keep audio shut until a user gesture. Every candidate gesture tries to open it, and
- * the listeners stay until the context is really running.
+ * Browsers keep audio shut until a user gesture. Every candidate gesture tries to open it, and the
+ * listeners stay while the context is not running: until it first opens, and again whenever the
+ * system shuts it (a phone in the background) and coming back to the page did not open it.
  */
 function useAudioUnlock() {
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const stop = () => GESTURES.forEach((g) => window.removeEventListener(g, unlock, true))
-    const unlock = () => {
-      sfx.unlock()
-      // resume() settles a moment later; look again then.
-      clearTimeout(timer)
-      timer = setTimeout(() => sfx.running() && stop(), 300)
-      if (sfx.running()) stop()
+    let listening = false
+    const unlock = () => sfx.unlock()
+    const listen = (on: boolean) => {
+      if (on === listening) return
+      listening = on
+      GESTURES.forEach((g) => (on ? window.addEventListener(g, unlock, true) : window.removeEventListener(g, unlock, true)))
     }
-    GESTURES.forEach((g) => window.addEventListener(g, unlock, true))
+    const sync = () => listen(!sfx.running())
+    sync()
+    const off = sfx.subscribe(sync)
     return () => {
-      clearTimeout(timer)
-      stop()
+      off()
+      listen(false)
     }
   }, [])
 }

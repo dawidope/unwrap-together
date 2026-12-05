@@ -37,12 +37,25 @@ let ac: AudioContext | null = null
 let master: GainNode | null = null
 let noise: AudioBuffer | null = null
 let loopNode: { g: GainNode; src: AudioBufferSourceNode; nodes: AudioNode[] } | null = null
+const listeners = new Set<() => void>()
+const notify = () => listeners.forEach((fn) => fn())
+
+/** The one way the context is opened again: by a gesture, or when the page is looked at again. */
+function resume(): void {
+  if (!ac || ac.state === 'running') return
+  ac.resume().then(notify, notify)
+}
 
 function ensure(): boolean {
   if (ac) return true
   const Ctor = typeof window !== 'undefined' ? window.AudioContext ?? (window as any).webkitAudioContext : undefined
   if (!Ctor) return false
   ac = new Ctor() as AudioContext
+  ac.addEventListener('statechange', notify)
+  // Android suspends the context while the page is in the background; bring it back when it is shown.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resume()
+  })
   const comp = ac.createDynamicsCompressor()
   comp.threshold.value = -14
   comp.knee.value = 24
@@ -70,11 +83,17 @@ export const sfx = {
    */
   unlock(): void {
     if (!ensure()) return
-    if (ac!.state !== 'running') void ac!.resume().catch(() => {})
+    resume()
+    notify()
   },
   /** The context is open and sound can be heard. False where there is no Web Audio at all. */
   running(): boolean {
     return ac?.state === 'running'
+  },
+  /** Calls `fn` whenever the context may have opened or shut (a gesture, a suspension in the background), or the sound was muted or unmuted. */
+  subscribe(fn: () => void): () => void {
+    listeners.add(fn)
+    return () => void listeners.delete(fn)
   },
   play(name: Sfx, o?: { gain?: number; rate?: number }): void {
     if (!ac || !master || !noise || isMutedNow()) return
@@ -133,6 +152,7 @@ export const sfx = {
     isMuted = m
     writeMuted(store(), m)
     if (m) sfx.loop('rustle', false)
+    notify()
   },
   muted(): boolean {
     return isMutedNow()

@@ -1,4 +1,4 @@
-import { newGiftId, newGiverKey, sha256Hex } from '../shared/ids.ts'
+import { GIFT_ID_RE, newGiftId, newGiverKey, sha256Hex } from '../shared/ids.ts'
 import type { LookId, Mode } from '../shared/protocol.ts'
 import { toPublic, type GiftRecord } from './gift.ts'
 import type { RateLimiter } from './ratelimit.ts'
@@ -16,7 +16,7 @@ export const MAX_PHOTO_BYTES = 2.5 * 1024 * 1024
 const MODES: readonly string[] = ['box', 'pinata']
 const LOOKS: readonly string[] = ['bone-cinnabar', 'kraft-ink', 'fir-brass', 'midnight-snow']
 const PHOTO_TYPES: readonly string[] = ['image/jpeg', 'image/webp', 'image/png']
-const ID_RE = /^[0-9A-Za-z]{10}$/
+const ID_RE = GIFT_ID_RE
 const FRAME_PREFIX = 'data:image/jpeg;base64,'
 const DEMO_MESSAGE = 'Some gifts take two to open. Thanks for holding on — merry Christmas!'
 

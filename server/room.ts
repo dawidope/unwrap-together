@@ -62,6 +62,11 @@ export class Room {
     return 'spectator'
   }
 
+  /** What a client is told when it comes in, or when its seat changes under it. */
+  welcome(clientId: string): ServerMsg {
+    return { t: 'welcome', you: this.roleOf(clientId), state: this.state(), gift: toPublic(this.gift) }
+  }
+
   join(clientId: string, giverKeyValid: boolean): { role: Role; out: Outgoing[] } {
     const role: SeatRole = giverKeyValid ? 'giver' : 'recipient'
     const held = this.seats.recipient

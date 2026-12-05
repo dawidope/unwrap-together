@@ -1,7 +1,7 @@
 import type { ClientMsg, ServerMsg } from '../shared/protocol.ts'
 import { FRAME_ROLE_BYTE } from '../shared/protocol.ts'
 import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC } from '../shared/rules.ts'
-import { sha256Hex } from '../shared/ids.ts'
+import { GIFT_ID_RE, sha256Hex } from '../shared/ids.ts'
 import { BOT_CLIENT_ID, Room, type Outgoing } from './room.ts'
 import { ElfBot } from './elf.ts'
 import type { Store } from './store.ts'
@@ -115,7 +115,7 @@ export class Rooms {
             return
           }
           clearT(helloTimer)
-          const gift = giftId ? await this.deps.store.getGift(giftId) : null
+          const gift = giftId && GIFT_ID_RE.test(giftId) ? await this.deps.store.getGift(giftId) : null
           if (!gift) {
             sendJson(socket, { t: 'error', code: 'not_found' })
             socket.close(4004, 'not found')
@@ -190,10 +190,17 @@ export class Rooms {
     // Seat the elf before the join (unless the joiner is the real giver), so the very first
     // welcome of a demo gift already shows the giver seat held: no lobby blink for the judge.
     if (!giverKeyValid) this.syncBot(entry, null)
+    // Who sits where before: a newcomer may take somebody's seat (the newest connection wins it).
+    const before = new Map<Client, string>()
+    for (const c of entry.clients) if (c.clientId !== null) before.set(c, entry.room.roleOf(c.clientId))
     entry.clients.add(client)
     const { out } = entry.room.join(client.clientId!, giverKeyValid)
     this.route(entry, client, out)
     this.syncBot(entry, client)
+    // Whoever lost (or changed) a seat is told, with a fresh welcome: otherwise it would go on acting a part the room no longer gives it.
+    for (const [c, role] of before) {
+      if (entry.clients.has(c) && entry.room.roleOf(c.clientId!) !== role) sendJson(c.socket, entry.room.welcome(c.clientId!))
+    }
     this.afterActivity(entry)
   }
 

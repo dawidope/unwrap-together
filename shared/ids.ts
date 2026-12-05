@@ -12,6 +12,9 @@ function randomId(length: number): string {
   return out
 }
 
+/** What a gift id looks like: ten letters and digits. Anything else is not looked up. */
+export const GIFT_ID_RE = /^[0-9A-Za-z]{10}$/
+
 export function newGiftId(): string {
   return randomId(10)
 }

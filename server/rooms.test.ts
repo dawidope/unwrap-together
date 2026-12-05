@@ -248,6 +248,36 @@ describe('Rooms robustness', () => {
     expect([...rec.frames()[0]]).toEqual([0, 4, 2])
   })
 
+  it('a displaced client is told its new seat', async () => {
+    const g = await makeGift()
+    const a = await join(g.id, 'a')
+    expect(a.msgs()[0]).toMatchObject({ t: 'welcome', you: 'recipient' })
+    // Lobby: the newest recipient takes the seat, and the one who had it hears so.
+    const b = await join(g.id, 'b')
+    expect(b.msgs()[0]).toMatchObject({ t: 'welcome', you: 'recipient' })
+    expect(a.msgs().filter((m) => m.t === 'welcome').at(-1)).toMatchObject({ you: 'spectator', state: { seats: { recipient: true } } })
+    // The same for the giver's seat; nobody else is told anything new.
+    const g1 = await join(g.id, 'g1', KEY)
+    const g2 = await join(g.id, 'g2', KEY)
+    expect(g2.msgs()[0]).toMatchObject({ t: 'welcome', you: 'giver' })
+    expect(g1.msgs().filter((m) => m.t === 'welcome').map((m) => m.t === 'welcome' && m.you)).toEqual(['giver', 'spectator'])
+    expect(b.msgs().filter((m) => m.t === 'welcome')).toHaveLength(1)
+    expect(a.msgs().filter((m) => m.t === 'welcome')).toHaveLength(2)
+  })
+
+  it('a malformed gift id is not looked up', async () => {
+    const spy = vi.spyOn(store, 'getGift')
+    for (const id of ['../GIFT00001', 'GIFT00001', 'GIFT0000001', 'GIFT00000!', '']) {
+      const s = new FakeSocket()
+      const p = rooms.attach(id, s)
+      s.emitJson({ t: 'hello', clientId: 'x' })
+      await p
+      expect(s.msgs()[0]).toEqual({ t: 'error', code: 'not_found' })
+      expect(s.closed?.code).toBe(4004)
+    }
+    expect(spy).not.toHaveBeenCalled()
+  })
+
   it('closeAll writes the snapshots before it closes the sockets', async () => {
     const g = await makeGift()
     const s = await join(g.id, 'r')

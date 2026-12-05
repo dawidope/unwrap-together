@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from 'react'
 import { RIBBON_THRESHOLD, clamp01 } from '../../shared/rules'
+import { LOOKS } from '../looks'
 import { FrameBubble } from './FrameBubble'
 
 interface Person { name: string; frame?: Blob }
@@ -16,7 +17,7 @@ function Chip({ person, waiting, mirrored }: { person: Person; waiting?: boolean
 function ElfMark() {
   return (
     <svg className="ut-elf-mark" viewBox="0 0 22 22" aria-hidden="true">
-      <path d="M3 17C5 9 10 4 18 3c-2 4-2 9 0 14Z" fill="#30493C" />
+      <path d="M3 17C5 9 10 4 18 3c-2 4-2 9 0 14Z" fill={LOOKS['fir-brass'].paper} />
       <path d="M2.5 17h16" stroke="#EFEAE0" strokeWidth="3.2" strokeLinecap="round" />
       <circle cx="18.2" cy="3.2" r="2.3" fill="#D9B878" />
     </svg>

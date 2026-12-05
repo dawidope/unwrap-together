@@ -140,14 +140,25 @@ const fragment = /* glsl */ `
   }
   if (uTex.z > 0.0) {
     // Laid paper: fine ribs left by the mould, which catch the key light. They fade out before they are too fine to draw.
-    float phase = q.y * 64.0;
-    float rib = sin(phase) * uTex.z * (1.0 - smoothstep(0.6, 1.6, fwidth(phase)));
-    #ifndef PAPER_LOW
+    #ifdef PAPER_LOW
+      // Wider ribs, which a phone can draw without help: one sine and nothing else.
+      diffuseColor.rgb *= 1.0 + 0.045 * uTex.z * sin(q.y * 40.0);
+    #else
+      float phase = q.y * 64.0;
+      float rib = sin(phase) * uTex.z * (1.0 - smoothstep(0.6, 1.6, fwidth(phase)));
       normal = bumpNormal(normal, -vViewPosition, rib, 0.00016);
+      diffuseColor.rgb *= 1.0 + 0.05 * rib;
     #endif
-    diffuseColor.rgb *= 1.0 + 0.05 * rib;
   }
   if (uTex.w > 0.0) {
+    #ifdef PAPER_LOW
+      // The cheap dusting: one hash for each cell of a coarser grid says whether it has a fleck, where and how big. Hard-edged.
+      vec2 g = q * 4.0;
+      float h = hash13(vec3(floor(g), 3.0));
+      vec2 away = fract(g) - 0.5 - 0.5 * (fract(h * vec2(17.0, 41.0)) - 0.5);
+      float r = 0.07 + 0.08 * h;
+      if (h > 0.7 && dot(away, away) < r * r) diffuseColor.rgb = mix(diffuseColor.rgb, uSpeck, uTex.w);
+    #else
     // A dusting of pale flecks, each in a cell of its own: some are missing, no two are alike.
     vec2 g = q * 5.0;
     vec3 id = vec3(floor(g), 3.0);
@@ -160,6 +171,7 @@ const fragment = /* glsl */ `
     float speck = uTex.w * step(0.7, h) * (1.0 - smoothstep(r - px, r + px, d));
     diffuseColor.rgb = mix(diffuseColor.rgb, uSpeck, speck);
     roughnessFactor = mix(roughnessFactor, 0.45, speck);
+    #endif
   }
 
   if (!gl_FrontFacing) {

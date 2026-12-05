@@ -57,14 +57,14 @@ export type RibbonRig = {
  * `studioAlbedo`), measured in the lab for each weave. Satin's sheen adds
  * light of its own, so its cloth is the darkest for a given swatch.
  */
-const CLOTH = { satin: { exposure: 2.1, gloss: 0 }, grosgrain: { exposure: 1.5, gloss: 0.034 } }
+const CLOTH = { satin: { exposure: 2.1, gloss: 0 }, grosgrain: { exposure: 1.5, gloss: 0.034 }, lame: { exposure: 0.94, gloss: 0 } }
 
 /** The cloth of each weave. On the low tier there is no sheen layer. */
 function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolean): MeshStandardMaterial {
   const side = DoubleSide
   if (look.ribbonFinish === 'lame') {
     // Metal thread woven with silk: part mirror for the softboxes, part cloth that holds the colour in the shade.
-    const metal = new Color(look.ribbon)
+    const metal = studioAlbedo(look.ribbon, CLOTH.lame.exposure, CLOTH.lame.gloss)
     if (low) return new MeshStandardMaterial({ color: metal, metalness: 0.55, roughness: 0.4, side })
     return new MeshPhysicalMaterial({
       color: metal,
@@ -72,7 +72,8 @@ function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolea
       roughness: 0.34,
       sheen: 1,
       sheenRoughness: 0.3,
-      sheenColor: metal.clone().lerp(new Color('#FFE9B0'), 0.5),
+      // The sheen is the metal's own colour, as on the satin: a pale one lifts the brass off its swatch.
+      sheenColor: metal.clone(),
       side,
     })
   }

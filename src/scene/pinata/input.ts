@@ -1,12 +1,14 @@
-import { Raycaster, Sphere, Vector2, type Camera, type Vector3 } from 'three'
+import { Vector3, type Camera } from 'three'
 import type { Role } from '../../../shared/protocol'
 import { clampUnit } from '../../../shared/rules'
-import { swipeToSwing } from './swing'
+import { TIP_D } from './star'
+import { SwipeTracker, pathCrossesCircle } from './swing'
 
-/** The recipient's swipe must cross this sphere around the centre of the star to hit. */
-const HIT_RADIUS = 0.5
-/** A swipe is read at the latest after this long, even if the finger stays down. */
-const SWIPE_MAX_MS = 450
+/**
+ * The recipient's swipe must cross this circle around the centre of the star
+ * to hit, in world units: out to just short of the tips of the cones.
+ */
+const HIT_RADIUS = TIP_D * 0.94
 
 /**
  * Fingers on the canvas (touch, pen and mouse alike): the giver drags the
@@ -34,42 +36,44 @@ export function attachInput(
   const touchAction = el.style.touchAction
   el.style.touchAction = 'none'
 
-  const raycaster = new Raycaster()
-  const ndc = new Vector2()
-  const target = new Sphere()
+  const tracker = new SwipeTracker()
+  const centre = new Vector3()
+  const rim = new Vector3()
   let pointer: number | null = null
+  let swiping = false
   let left = 0
   let top = 0
   let fromX = 0
   let fromY = 0
   let grabX = 0
   let grabY = 0
-  let points: { x: number; y: number; t: number }[] = []
 
   const endSwipe = () => {
-    const path = points
-    points = []
-    pointer = null
-    const swing = swipeToSwing(path)
-    if (!swing) return
-
-    // Did the stick cross the star, where the star is now?
+    // Did the stick cross the star, where the star is now? Asked on the screen,
+    // segment by segment, so a fast flick between two samples still counts.
     const { camera, width, height } = o.view()
-    target.set(o.star, HIT_RADIUS)
-    let hit = false
-    for (let i = 0; i < path.length && !hit; i++) {
-      ndc.set((path[i].x / width) * 2 - 1, 1 - (path[i].y / height) * 2)
-      raycaster.setFromCamera(ndc, camera)
-      hit = raycaster.ray.intersectsSphere(target)
-    }
-    o.onSwing({ hit, power: swing.power, dir: swing.dir })
+    centre.copy(o.star).project(camera)
+    rim.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(HIT_RADIUS).add(o.star).project(camera)
+    const cx = (centre.x * 0.5 + 0.5) * width
+    const cy = (0.5 - centre.y * 0.5) * height
+    const radius = Math.hypot((rim.x - centre.x) * 0.5 * width, (rim.y - centre.y) * 0.5 * height)
+    const hit = pathCrossesCircle(tracker.path(), cx, cy, radius)
+
+    const swing = tracker.end()
+    swiping = false
+    pointer = null
+    if (swing) o.onSwing({ hit, power: swing.power, dir: swing.dir })
   }
 
   const down = (e: PointerEvent) => {
     const { role, interactive } = o.who()
     if (!interactive || pointer !== null || (role !== 'giver' && role !== 'recipient')) return
     pointer = e.pointerId
-    el.setPointerCapture(e.pointerId)
+    try {
+      el.setPointerCapture(e.pointerId)
+    } catch {
+      // The pointer is already gone; the drag just ends at the edge of the canvas then.
+    }
     const box = el.getBoundingClientRect()
     left = box.left
     top = box.top
@@ -78,19 +82,19 @@ export function attachInput(
     grabX = o.rope.x
     grabY = o.rope.y
     if (role === 'recipient') {
-      points = [{ x: e.clientX - left, y: e.clientY - top, t: e.timeStamp }]
-      o.onSwipeStart(points[0].x, points[0].y)
+      swiping = true
+      tracker.begin({ x: e.clientX - left, y: e.clientY - top, t: e.timeStamp })
+      o.onSwipeStart(e.clientX - left, e.clientY - top)
     }
   }
 
   const move = (e: PointerEvent) => {
     if (e.pointerId !== pointer) return
-    if (points.length) {
+    if (swiping) {
       const x = e.clientX - left
       const y = e.clientY - top
-      points.push({ x, y, t: e.timeStamp })
       o.onSwipeMove(x, y)
-      if (e.timeStamp - points[0].t > SWIPE_MAX_MS) endSwipe()
+      if (tracker.add({ x, y, t: e.timeStamp })) endSwipe()
     } else if (o.who().role === 'giver') {
       // A drag of 40% of the width (30% of the height) takes the rope from the middle to its limit.
       const { width, height } = o.view()
@@ -102,7 +106,7 @@ export function attachInput(
 
   const up = (e: PointerEvent) => {
     if (e.pointerId !== pointer) return
-    if (points.length) endSwipe()
+    if (swiping) endSwipe()
     pointer = null
   }
 

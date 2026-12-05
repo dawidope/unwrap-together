@@ -1,0 +1,387 @@
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { Matrix4, Vector3, type Group } from 'three'
+import type { LookId, Role } from '../../../shared/protocol'
+import { mulberry32 } from '../../../shared/rng'
+import { PINATA_HP, clamp01, clampUnit } from '../../../shared/rules'
+import { sfx } from '../../audio/sfx'
+import { roomEvents, type RoomEvent } from '../../net/events'
+import { Polaroid } from '../Polaroid'
+import { getQualityTier } from '../quality'
+import { playSlowMo, resetTimeScale, timeScale } from '../slowmo'
+import { FLOOR_Y } from '../Stage'
+import { Burst, type BurstHandle } from './BurstField'
+import { attachInput } from './input'
+import { LIFT, createMotion, stepMotion, stepTassels, strike } from './motion'
+import { ROPE_LENGTH, SHADOW_OPACITY, createPinataParts, disposePinataParts } from './parts'
+import { ATTACH } from './star'
+
+/**
+ * Where the camera should look while the piñata is on: a little under the
+ * star, so the floor and its shadow stay in the frame. For the Stage's
+ * `cameraTarget`.
+ */
+export const PINATA_CAMERA_TARGET: [number, number, number] = [0, 1.25, 0]
+/** Height of the centre of the star at rest. */
+const STAR_Y = 1.42
+const PIVOT_Y = STAR_Y + ATTACH + ROPE_LENGTH
+/** `onRope` is called at most this often. */
+const ROPE_INTERVAL_MS = 1000 / 30
+/** Largest camera shake on a hit, in CSS px. */
+const SHAKE_PX = 2
+
+/** Your own stick is bone, the other person's is brass (spec 7.6). */
+const OWN_TRAIL = '#EFEAE0'
+const THEIR_TRAIL = '#D9B878'
+
+/** Camera distance scale the owner of the Stage holds from the burst on: the slow push-in. */
+export const BURST_DOLLY = 0.82
+/** Real seconds from the burst until the polaroid starts to fall: just as time comes back. */
+const POLAROID_AT = 2.75
+const POLAROID_AT_QUICK = 0.5
+/** How far the empty rope is hauled up out of the frame, and how fast, in scene time. */
+const HOIST = 3.2
+const HOIST_RATE = 1.2
+
+const scratch = new Vector3()
+const scratchMatrix = new Matrix4()
+
+export type PinataProps = {
+  role: Role
+  look: LookId
+  interactive: boolean
+  /** The recipient swung; `hit` is the local verdict, the server has the last word. */
+  onSwing(s: { hit: boolean; power: number }): void
+  /** The giver moved the rope; both axes in [-1, 1]. Throttled to 30 Hz. */
+  onRope(x: number, y: number): void
+  /** The polaroid has landed (or, with no `gift`, the burst has played out). */
+  onBurstDone(): void
+  /** What the star holds. Without it the burst plays and nothing lands. */
+  gift?: { photoUrl: string; message: string; from: string; note?: string }
+  /**
+   * Slow motion began (true) or ended (false). The owner of the Stage pushes
+   * the camera in to `BURST_DOLLY` when it begins and holds it there for the
+   * reveal. Not called with reduced motion.
+   */
+  onSlowMo?(active: boolean): void
+  /** The polaroid is about to touch down: bring the lights back up (Stage `dim` to 0). */
+  onRevealLights?(): void
+  /**
+   * For a screen that joins late: the damage the star has already taken
+   * (0..PINATA_HP) and in how many hits. Read once, when the piñata mounts.
+   * The star then starts cracked and lit to match. The cracks are made up
+   * from `giftId`, the same on every rejoin, but not the ones the others saw.
+   */
+  initialDamage?: number
+  initialHits?: number
+  giftId?: string
+}
+
+/**
+ * The piñata: a seven-point star on a jute rope, and everything that happens
+ * to it. The giver drags to move the rope, the recipient swipes to swing a
+ * stick at it, everyone watches it crack as the room reports the hits, and at
+ * the burst it gives way to the pieces and the polaroid.
+ *
+ * This is content for a `<Stage>` that somebody else owns: it draws inside
+ * the Canvas and never touches the Stage's props. It asks for what it needs
+ * through callbacks: aim the camera at `PINATA_CAMERA_TARGET`, push in to
+ * `BURST_DOLLY` on `onSlowMo(true)`, bring the lights up on
+ * `onRevealLights()`. It can be mounted and unmounted while the Canvas lives.
+ *
+ * `look` is accepted for the page's sake; the star has one look for now.
+ */
+export function Pinata(p: PinataProps): JSX.Element {
+  const gl = useThree((s) => s.gl)
+  const camera = useThree((s) => s.camera)
+  const size = useThree((s) => s.size)
+
+  const props = useRef(p)
+  props.current = p
+  const view = useRef({ camera, width: size.width, height: size.height })
+  view.current = { camera, width: size.width, height: size.height }
+
+  const swing = useRef<Group>(null)
+  const hook = useRef<Group>(null)
+  const star = useRef<Group>(null)
+  const burst = useRef<BurstHandle>(null)
+  /** whole: the star hangs. burst: it has given way. fall: the polaroid is coming down. lit: the lights are back up. */
+  const [phase, setPhase] = useState<'whole' | 'burst' | 'fall' | 'lit'>('whole')
+
+  // Everything that is built once: geometry, materials, the crack map, the trail.
+  const parts = useMemo(
+    () => createPinataParts(getQualityTier(), p.giftId ?? '', p.initialDamage ?? 0, p.initialHits ?? 0),
+    // The initial damage is read once; from then on the room's hits are the truth.
+    [],
+  )
+  useEffect(() => () => disposePinataParts(parts), [parts])
+
+  const motion = useMemo(createMotion, [])
+  // What is not motion: light, the after-effects of a hit, and bookkeeping.
+  const state = useMemo(
+    () => ({
+      /** total / PINATA_HP, and the light inside easing after it. */
+      damage: clamp01((p.initialDamage ?? 0) / PINATA_HP),
+      leak: clamp01((p.initialDamage ?? 0) / PINATA_HP),
+      flash: 0,
+      flutter: 0,
+      shake: 0,
+      shaking: false,
+      centre: new Vector3(0, STAR_Y, 0),
+      before: new Vector3(0, STAR_Y, 0),
+      velocity: new Vector3(),
+      /** The local player's last swing, for the direction of the blow. */
+      swungAt: -1e9,
+      swungX: 1,
+      swungY: 0,
+      ropeSentAt: 0,
+      ropeDirty: false,
+      /** Set when the room says the star has burst. */
+      burstSeed: null as number | null,
+      /** Real seconds since the burst, and what has happened since. */
+      burstAge: 0,
+      quick: false,
+      falling: false,
+      revealed: false,
+      done: false,
+      /** How far the empty rope has been hauled up. */
+      hoist: 0,
+    }),
+    [],
+  )
+
+  // What the room says happened.
+  useEffect(() => {
+    /** Somebody else's swing, shown as a brass arc around the star. */
+    const theirArc = (side: number, hit: boolean) => {
+      const { camera: cam, width, height } = view.current
+      parts.trail.arcAround(state.centre, 0.4, cam, width, height, side, hit, performance.now(), THEIR_TRAIL)
+    }
+
+    const onEvent = (e: RoomEvent) => {
+      const now = performance.now()
+      const mine = props.current.role === 'recipient' && now - state.swungAt < 1500
+
+      if (e.t === 'rope') {
+        // The giver already sees their own hand; everyone else follows it.
+        if (props.current.role !== 'giver') {
+          motion.target.x = clampUnit(e.x)
+          motion.target.y = clampUnit(e.y)
+        }
+      } else if (e.t === 'hit') {
+        // Whatever the seed decides is the same on every screen.
+        // Every screen draws the same numbers in the same order, used or not.
+        const rnd = mulberry32(e.crackSeed ^ 0x9e3779b9)
+        const drawnSide = rnd() < 0.5 ? -1 : 1
+        const spin = rnd() * 2 - 1
+        const side = mine ? Math.sign(state.swungX) || 1 : drawnSide
+        const force = 0.6 + 0.2 * Math.min(3, Math.max(1, e.damage))
+
+        parts.cracks.add(e.crackSeed, e.damage)
+        strike(motion, side, force, spin)
+        state.damage = clamp01(e.total / PINATA_HP)
+        state.flash = 1
+        state.flutter = 1
+        state.shake = 1
+
+        sfx.play('whack', { gain: 0.6 + 0.2 * force })
+        sfx.play('crack')
+        if (!mine) theirArc(side, true)
+      } else if (e.t === 'miss') {
+        sfx.play('whoosh')
+        // The air of the stick going by.
+        state.flutter = Math.max(state.flutter, 0.35)
+        if (mine) {
+          parts.trail.nudge(state.swungX, state.swungY, now)
+          motion.side.vel += Math.sign(state.swungX) * 0.08
+        } else {
+          theirArc(Math.random() < 0.5 ? -1 : 1, false)
+        }
+      } else if (e.t === 'burst') {
+        if (state.burstSeed !== null || !star.current) return
+        state.burstSeed = e.seed
+        // The star is gone in the same frame its pieces appear, where it was.
+        star.current.updateWorldMatrix(true, false)
+        burst.current?.fire(e.seed, star.current.matrixWorld)
+        star.current.visible = false
+        parts.tassels.visible = false
+        parts.shadow.visible = false
+        state.shake = 1
+        sfx.play('burst')
+        setPhase('burst')
+
+        state.quick = matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!state.quick) {
+          props.current.onSlowMo?.(true)
+          void playSlowMo().then(() => props.current.onSlowMo?.(false))
+        }
+      }
+    }
+
+    const off = roomEvents.on(onEvent)
+    return () => {
+      off()
+      resetTimeScale()
+    }
+  }, [parts, motion, state])
+
+  // Fingers.
+  useEffect(() => {
+    const el = gl.domElement
+    const detach = attachInput(el, {
+      who: () => props.current,
+      view: () => view.current,
+      rope: motion.target,
+      onRope: () => {
+        state.ropeDirty = true
+      },
+      star: state.centre,
+      onSwipeStart: (x, y) => {
+        parts.trail.begin(OWN_TRAIL)
+        parts.trail.push(x, y, performance.now())
+      },
+      onSwipeMove: (x, y) => parts.trail.push(x, y, performance.now()),
+      onSwing: (s) => {
+        state.swungAt = performance.now()
+        state.swungX = s.dir[0]
+        state.swungY = s.dir[1]
+        props.current.onSwing({ hit: s.hit, power: s.power })
+      },
+    })
+    return () => {
+      detach()
+      el.style.transform = ''
+    }
+  }, [gl, parts, motion, state])
+
+  const revealLights = () => {
+    if (state.revealed) return
+    state.revealed = true
+    setPhase('lit')
+    props.current.onRevealLights?.()
+  }
+  const burstDone = () => {
+    if (state.done) return
+    state.done = true
+    props.current.onBurstDone()
+  }
+
+  useFrame((_, delta) => {
+    if (!swing.current || !hook.current || !star.current) return
+    const real = Math.min(delta, 1 / 30)
+    if (real <= 0) return
+    // Scene time: it slows to a tenth while the star bursts.
+    const dt = real * timeScale.value
+    const now = performance.now()
+    const u = parts.uniforms
+
+    // The giver's hand goes out at 30 Hz, and once more when it stops.
+    if (state.ropeDirty && now - state.ropeSentAt >= ROPE_INTERVAL_MS) {
+      state.ropeDirty = false
+      state.ropeSentAt = now
+      props.current.onRope(motion.target.x, motion.target.y)
+    }
+
+    stepMotion(motion, dt)
+    const t = motion.time
+
+    // After the burst: the polaroid, the lights, and the empty rope going up out of the picture.
+    if (state.burstSeed !== null) {
+      state.burstAge += real
+      state.hoist += (HOIST - state.hoist) * (1 - Math.exp(-dt * HOIST_RATE))
+      const fallAt = state.quick ? POLAROID_AT_QUICK : POLAROID_AT
+      if (!state.falling && state.burstAge >= fallAt) {
+        state.falling = true
+        setPhase('fall')
+      }
+      // With nothing to land, the beats still come, when the polaroid's would have.
+      if (!props.current.gift) {
+        const fall = state.quick ? 0.9 : 2.6
+        if (!state.revealed && state.burstAge >= fallAt + fall - 0.45) revealLights()
+        if (!state.done && state.burstAge >= fallAt + fall + 0.55) burstDone()
+      }
+    }
+
+    const length = ROPE_LENGTH - motion.lift
+    swing.current.rotation.set(motion.depth.angle, 0, motion.side.angle)
+    parts.rope.position.y = -length + state.hoist
+    hook.current.position.y = -length
+    hook.current.rotation.set(motion.nod.x, motion.twist.x, motion.rock.x)
+    const q = motion.squash.x
+    star.current.scale.set(1 - q, 1 + q * 0.7, 1 - q * 0.3)
+    swing.current.updateMatrixWorld(true)
+    const world = star.current.matrixWorld
+
+    // How fast the star moves through the air, seen from the star: the fringe leans against it.
+    state.before.copy(state.centre)
+    state.centre.setFromMatrixPosition(world)
+    state.velocity.lerp(scratch.copy(state.centre).sub(state.before).divideScalar(dt), 0.35)
+    u.uInertia.value
+      .copy(state.velocity)
+      .transformDirection(scratchMatrix.copy(world).invert())
+      .multiplyScalar(-Math.min(0.9, state.velocity.length() * 0.45))
+
+    stepTassels(motion, world.elements, dt, u.uHang.value)
+    u.uStar.value.copy(world)
+
+    // The shadow stays under the star, a little towards the camera and away from the key light,
+    // and thins as the star is lifted.
+    parts.shadow.position.set(state.centre.x + 0.22, FLOOR_Y + 0.004, state.centre.z + 0.3)
+    parts.shadow.material.uniforms.uOpacity.value = SHADOW_OPACITY * (1 - (0.25 * motion.lift) / LIFT)
+
+    // Light: it follows the damage, flares on each hit and flickers like a flame.
+    state.leak += (state.damage - state.leak) * (1 - Math.exp(-dt * 5))
+    state.flash *= Math.exp(-dt * 7)
+    state.flutter *= Math.exp(-dt * 3.2)
+    const flicker = 1 + 0.05 * Math.sin(t * 13.1) + 0.04 * Math.sin(t * 7.3 + 1)
+    u.uLeak.value = (state.leak + state.flash * (0.25 + 0.5 * state.damage)) * flicker
+    u.uDamage.value = state.damage
+    u.uTime.value = t
+    u.uWind.value = motion.wind
+    u.uFlutter.value = state.flutter
+    parts.cracks.update(dt)
+
+    // A knock on the camera, two pixels at most in any direction. Moving the
+    // canvas leaves the Stage's framing alone.
+    state.shake *= Math.exp(-real * 16)
+    if (state.shake > 0.02) {
+      const x = SHAKE_PX * Math.SQRT1_2 * state.shake * Math.sin(t * 90)
+      const y = SHAKE_PX * Math.SQRT1_2 * state.shake * Math.cos(t * 71)
+      gl.domElement.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
+      state.shaking = true
+    } else if (state.shaking) {
+      gl.domElement.style.transform = ''
+      state.shaking = false
+    }
+
+    parts.trail.update(now, view.current.width, view.current.height)
+  })
+
+  return (
+    <>
+      <group ref={swing} position={[0, PIVOT_Y, 0]}>
+        <primitive object={parts.rope} />
+        <group ref={hook} rotation-order="ZXY">
+          <group ref={star} position={[0, -ATTACH, 0]}>
+            <primitive object={parts.body} />
+            <primitive object={parts.fringe} />
+          </group>
+        </group>
+      </group>
+      {/* These place themselves in world space. */}
+      <primitive object={parts.tassels} />
+      <primitive object={parts.shadow} scale={[2.3, 1, 1.5]} />
+      <primitive object={parts.trail.mesh} />
+      <Burst ref={burst} reveal={phase === 'lit'} />
+      {p.gift && (
+        <Polaroid
+          {...p.gift}
+          hold={phase === 'whole' || phase === 'burst'}
+          quick={state.quick}
+          settling={revealLights}
+          landed={burstDone}
+        />
+      )}
+    </>
+  )
+}

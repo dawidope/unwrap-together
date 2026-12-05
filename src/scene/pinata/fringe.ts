@@ -10,6 +10,7 @@ import {
 } from 'three'
 import { mulberry32 } from '../../../shared/rng'
 import { crackGlsl } from './cracks'
+import type { Tier } from '../quality'
 import { patchStandard } from './glsl'
 import { BASE_D, CONE_DIRS, CONE_R, CORE_R, CREPE, POINTS, TIP_D, type StarUniforms } from './star'
 
@@ -27,7 +28,11 @@ export const STREAMERS_PER_TIP = 11
 const crepeFragment = /* glsl */ `{
   float seed = vCrinkle.z;
   float wave = sin(vCrinkle.x + seed * 50.0 + sin(vCrinkle.y + seed * 20.0) * 1.3);
-  float fine = sin(vCrinkle.x * 3.3 + wave * 1.5);
+  #ifdef LOW_TIER
+    float fine = 0.0;
+  #else
+    float fine = sin(vCrinkle.x * 3.3 + wave * 1.5);
+  #endif
   normal = normalize(normal + normalize(vCrinkleDir) * (wave * 0.24 + fine * 0.1));
   diffuseColor.rgb *= 0.93 + 0.07 * wave;
 
@@ -38,7 +43,7 @@ const crepeFragment = /* glsl */ `{
 
     // Cut into teeth from a third of the way down.
     float cut = smoothstep(0.24, 0.36, vUv.y);
-    float across = abs(fract(vUv.x * 3.0 + seed) - 0.5) * 2.0;
+    float across = abs(fract(vUv.x * TEETH + seed) - 0.5) * 2.0;
     float gap = cut * (0.1 + 0.16 * vUv.y);
     if (across > 1.0 - gap) discard;
 
@@ -58,6 +63,11 @@ const crepeFragment = /* glsl */ `{
 }`
 
 const crepeVaryings = /* glsl */ `
+  #ifdef LOW_TIER
+    #define TEETH 4.0
+  #else
+    #define TEETH 3.0
+  #endif
   varying vec3 vCrinkle;
   varying vec3 vCrinkleDir;
   varying vec3 vLocal;`
@@ -78,11 +88,16 @@ const smooth = (a: number, b: number, v: number) => {
 }
 
 /**
- * The fringe: some two thousand small strips of crepe, glued by one edge in
- * rows around the ball and around each cone, each curling away from the
- * surface. One instanced mesh; the strips bend in the vertex shader.
+ * The fringe: small strips of crepe, glued by one edge in rows around the
+ * ball and around each cone, each curling away from the surface. One
+ * instanced mesh; the strips bend in the vertex shader.
+ *
+ * The strips are the star's fill-rate cost: alpha-tested, two-sided and
+ * about three deep. The low tier glues on fewer rows of wider strips (about
+ * half as many strips, a quarter fewer layers) and skips the fine crinkle.
  */
-export function createFringe(u: StarUniforms): InstancedMesh {
+export function createFringe(u: StarUniforms, tier: Tier): InstancedMesh {
+  const low = tier === 'low'
   const rnd = mulberry32(0x5eed)
   const matrices: number[] = []
   const colors: number[] = []
@@ -120,8 +135,9 @@ export function createFringe(u: StarUniforms): InstancedMesh {
   const across = new Vector3()
   const south = new Vector3()
   const coneLength = TIP_D - BASE_D
-  const width = 0.054
-  for (let row = 0, theta = 0.07; theta < Math.PI - 0.1; row++, theta += 0.118) {
+  const width = low ? 0.074 : 0.054
+  const rowStep = low ? 0.152 : 0.118
+  for (let row = 0, theta = 0.07; theta < Math.PI - 0.1; row++, theta += rowStep) {
     const count = Math.max(6, Math.round((Math.PI * 2 * CORE_R * Math.sin(theta)) / (width * 0.78)))
     const color = CORE_ROWS[Math.floor(row / 2) % CORE_ROWS.length]
     for (let i = 0; i < count; i++) {
@@ -151,11 +167,12 @@ export function createFringe(u: StarUniforms): InstancedMesh {
   const out = new Vector3()
   CONE_DIRS.forEach((dir, k) => {
     b.crossVectors(dir, a)
-    for (let row = 0; row < 13; row++) {
-      const t = 0.045 + row * 0.056
+    const rows = low ? 10 : 13
+    for (let row = 0; row < rows; row++) {
+      const t = 0.045 + (row * 0.672) / (rows - 1)
       const r = CONE_R * (1 - t)
       const shrink = 0.62 + 0.38 * (1 - t)
-      const w = 0.044 * shrink
+      const w = (low ? 0.06 : 0.044) * shrink
       const count = Math.max(5, Math.round((Math.PI * 2 * r) / (w * 0.74)))
       for (let i = 0; i < count; i++) {
         const psi = ((i + (row % 2) * 0.5 + (rnd() - 0.5) * 0.3) / count) * Math.PI * 2
@@ -177,9 +194,9 @@ export function createFringe(u: StarUniforms): InstancedMesh {
   geometry.setAttribute('aBend', new InstancedBufferAttribute(new Float32Array(bends), 3))
 
   const material = new MeshStandardMaterial({ roughness: 0.86, side: DoubleSide })
-  material.defines = { USE_UV: '', FRINGE: '' }
+  material.defines = low ? { USE_UV: '', FRINGE: '', LOW_TIER: '' } : { USE_UV: '', FRINGE: '' }
   patchStandard(material, {
-    key: 'pinata-fringe',
+    key: `pinata-fringe-${tier}`,
     uniforms: u,
     vertexPars: /* glsl */ `
       attribute vec3 aBend;

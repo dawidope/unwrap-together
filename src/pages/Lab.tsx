@@ -162,6 +162,7 @@ function PinataLab() {
   const [round, setRound] = useState(0)
   const [last, setLast] = useState('none yet')
   const totalRef = useRef(0)
+  const hitsRef = useRef(0)
   const calls = useRef<HTMLSpanElement>(null)
   const fps = useRef<HTMLSpanElement>(null)
   const lastSeed = useRef<number | null>(null)
@@ -179,6 +180,7 @@ function PinataLab() {
 
   const hit = (damage: number) => {
     totalRef.current = Math.min(PINATA_HP, totalRef.current + damage)
+    hitsRef.current++
     setTotal(totalRef.current)
     const crackSeed = Math.floor(Math.random() * 0xffffffff)
     roomEvents.emit({ t: 'hit', damage, total: totalRef.current, crackSeed })
@@ -198,6 +200,7 @@ function PinataLab() {
   }
   const reset = () => {
     totalRef.current = 0
+    hitsRef.current = 0
     setTotal(0)
     // There is no "mend" in the protocol: a fresh star is a fresh scene.
     setRound((r) => r + 1)
@@ -211,6 +214,10 @@ function PinataLab() {
           role={role}
           look="bone-cinnabar"
           interactive={interactive}
+          // Read at mount only: "Rejoin" remounts with the damage so far, as a late joiner would.
+          initialDamage={totalRef.current}
+          initialHits={hitsRef.current}
+          giftId="lab-gift"
           onSwing={(s) => {
             setLast(`${s.hit ? 'hit' : 'miss'}, power ${s.power.toFixed(2)}`)
             if (s.hit) hit(damageFor(true, s.power))
@@ -239,6 +246,7 @@ function PinataLab() {
         <button onClick={() => hit(1 + Math.floor(Math.random() * 3))}>Hit</button>
         <button onClick={() => roomEvents.emit({ t: 'miss' })}>Miss</button>
         <button onClick={reset}>Reset damage</button>
+        <button onClick={() => setRound((r) => r + 1)}>Rejoin</button>
         <button onClick={() => burst(Math.floor(Math.random() * 0xffffffff))}>Burst</button>
         <button onClick={again}>Same seed</button>
         <label>

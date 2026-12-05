@@ -95,6 +95,7 @@ export function Festive(p: {
       const short = Math.min(size.width, size.height)
       let top = Infinity
       let bottom = -Infinity
+      develop.bokehCount = l.list.length
       l.list.forEach((b, i) => {
         develop.bokehAt[i].set(b.x, b.y, b.r, b.phase)
         top = Math.min(top, b.y - b.r)
@@ -130,6 +131,7 @@ export function Festive(p: {
   useEffect(
     () => () => {
       develop.bokehBand.w = 0
+      develop.bokehCount = 0
       lights.current.width = 0
     },
     [develop],
@@ -144,6 +146,7 @@ export function Festive(p: {
         beamAt={[0, 0.7, 0]}
         level={level}
         still={still}
+        low={p.tier === 'low'}
         reserved={sceneTheme.reserved}
       />
       {!p.hero && <Sparkles count={Math.round(SPARKLES * scale)} shower={shower} />}

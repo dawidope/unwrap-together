@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, type JSX, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, type JSX, type RefObject } from 'react'
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, Vector3 } from 'three'
 import { NO_SHADOW_LAYER } from '../GroundShadow'
 import { timeScale } from '../slowmo'
@@ -39,10 +39,11 @@ void main() {
   world.y += 0.12 * t - 0.11 * t * t;
 
   float glint = 0.5 + 0.5 * sin(t * (11.0 + 12.0 * aSeed.w) + aSeed.x * 40.0);
+  // Past its life a sparkle is nothing, and is put outside the picture so it costs nothing either.
   vLight = step(0.0, t) * smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.5, 1.0, life)) * (0.35 + 0.65 * glint);
 
   vec4 mv = viewMatrix * vec4(world, 1.0);
-  gl_Position = projectionMatrix * mv;
+  gl_Position = vLight > 0.0 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
   float size = 0.07 + 0.07 * aSeed.y;
   gl_PointSize = max(size * uHeight * 0.5 * projectionMatrix[1][1] / -mv.z, 2.0);
 }`
@@ -90,7 +91,6 @@ export function Sparkles(p: { count: number; shower: RefObject<Shower> }): JSX.E
     })
     const object = new Points(geometry, material)
     object.frustumCulled = false
-    object.visible = false
     object.layers.set(NO_SHADOW_LAYER)
     object.raycast = () => undefined
     return object
@@ -104,10 +104,18 @@ export function Sparkles(p: { count: number; shower: RefObject<Shower> }): JSX.E
     [points],
   )
 
+  // The first frames draw the points with nothing to show (every sparkle is past its life), so
+  // the program is compiled with the rest of the scene and not in the middle of the reveal.
+  const warmUp = useRef(3)
+
   useFrame(({ size, viewport }, delta) => {
     const s = p.shower.current
     if (s.age < 0) {
-      points.visible = false
+      if (warmUp.current > 0) {
+        warmUp.current--
+        points.material.uniforms.uAge.value = LIFE + 10
+        points.visible = true
+      } else points.visible = false
       return
     }
     s.age += Math.min(delta, 0.1) * timeScale.value

@@ -22,6 +22,7 @@ uniform vec2 poolRadius;
 uniform vec4 bokehAt[BOKEH_MAX];
 uniform vec3 bokehTint[BOKEH_MAX];
 uniform vec4 bokehBand;
+uniform int bokehCount;
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -42,6 +43,7 @@ float inset(vec2 uv, bool rounded) {
 vec3 bokeh(vec2 p) {
   vec3 sum = vec3(0.0);
   for (int i = 0; i < BOKEH_MAX; i++) {
+    if (i >= bokehCount) break;
     vec4 light = bokehAt[i];
     float d = length(p - light.xy) / light.z;
     if (d < 1.0) {
@@ -124,7 +126,7 @@ export class DevelopEffect extends ToneMappingEffect {
    * x, y and radius in units of the short side of the canvas, from the top left, and a number
    * 0..1 that sets its twinkle apart from the others'.
    */
-  readonly bokehAt = Array.from({ length: BOKEH_MAX }, () => new Vector4(0, 0, 1, 0))
+  readonly bokehAt = Array.from({ length: BOKEH_MAX }, () => new Vector4(0, 0, 0, 0))
   /** The light of each disc, scene-linear. Black is off. */
   readonly bokehTint = Array.from({ length: BOKEH_MAX }, () => new Vector3())
   /**
@@ -132,6 +134,14 @@ export class DevelopEffect extends ToneMappingEffect {
    * is computed outside it); z: how much they twinkle; w: their level, 0 = no lights at all.
    */
   readonly bokehBand = new Vector4(0, 1, 0, 0)
+
+  /** How many of the lights are hung: the shader looks at no more than these. */
+  set bokehCount(n: number) {
+    this.uniforms.get('bokehCount')!.value = Math.max(0, Math.min(BOKEH_MAX, Math.floor(n)))
+  }
+  get bokehCount(): number {
+    return this.uniforms.get('bokehCount')!.value as number
+  }
 
   constructor({ grain, feather, saturation }: { grain: number; feather: number; saturation: number }) {
     super({ mode: ToneMappingMode.AGX })
@@ -148,6 +158,7 @@ export class DevelopEffect extends ToneMappingEffect {
     this.uniforms.set('bokehAt', new Uniform(this.bokehAt))
     this.uniforms.set('bokehTint', new Uniform(this.bokehTint))
     this.uniforms.set('bokehBand', new Uniform(this.bokehBand))
+    this.uniforms.set('bokehCount', new Uniform(0))
     this.setFragmentShader(fragmentShader)
   }
 

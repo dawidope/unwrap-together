@@ -21,6 +21,8 @@ uniform float uKey;
 uniform float uFocus;
 uniform float uHeight;
 uniform vec2 uBand;
+uniform float uDefocus;
+uniform float uMaxSize;
 varying float vLight;
 varying float vSoft;
 
@@ -48,7 +50,7 @@ void main() {
   float dist = -mv.z;
 
   // Off the plane of focus a flake is a larger, fainter disc, as the lens would draw it.
-  float blur = 1.0 + 3.5 * abs(dist - uFocus) / uFocus;
+  float blur = 1.0 + uDefocus * abs(dist - uFocus) / uFocus;
   float size = (0.016 + 0.012 * fract(r * 3.17)) * blur;
   light /= pow(blur, 1.5);
   vSoft = clamp((blur - 1.0) * 0.5, 0.0, 1.0);
@@ -58,7 +60,8 @@ void main() {
   light *= smoothstep(uBand.x - 0.02, uBand.x + 0.05, screen) * (1.0 - smoothstep(uBand.y - 0.05, uBand.y + 0.02, screen));
 
   vLight = light;
-  gl_PointSize = max(size * uHeight * 0.5 * projectionMatrix[1][1] / dist, 1.5);
+  // Capped: a flake drifting close to the lens must not become a screen-filling disc to fill.
+  gl_PointSize = clamp(size * uHeight * 0.5 * projectionMatrix[1][1] / dist, 1.5, uMaxSize);
 }`
 
 const fragment = /* glsl */ `
@@ -86,6 +89,8 @@ export function Snow(p: {
   beamAt: readonly [number, number, number]
   level: RefObject<number>
   still: boolean
+  /** The low tier: flakes grow less out of focus and are capped smaller, to spare the fill rate of a phone. */
+  low: boolean
   reserved: { top: number; bottom: number }
 }): JSX.Element {
   const points = useMemo(() => {
@@ -116,6 +121,8 @@ export function Snow(p: {
         uFocus: { value: 9 },
         uHeight: { value: 800 },
         uBand: { value: new Vector2(-1, 2) },
+        uDefocus: { value: p.low ? 1.5 : 3.5 },
+        uMaxSize: { value: 24 },
         uColor: { value: new Color(sceneTheme.keyLightColor).multiplyScalar(1.7) },
       },
       transparent: true,
@@ -129,7 +136,7 @@ export function Snow(p: {
     return object
     // The beam is where the studio's key light stands: it does not move.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.count])
+  }, [p.count, p.low])
 
   useEffect(
     () => () => {
@@ -145,6 +152,8 @@ export function Snow(p: {
     u.uKey.value = p.level.current
     u.uFocus.value = camera.position.length()
     u.uHeight.value = size.height * viewport.dpr
+    // In buffer pixels: at most 24 CSS px across on the high tier, 12 on the low.
+    u.uMaxSize.value = (p.low ? 12 : 24) * viewport.dpr
     if (size.height > size.width) u.uBand.value.set(p.reserved.top / size.height, 1 - p.reserved.bottom / size.height)
     else u.uBand.value.set(-1, 2)
   })

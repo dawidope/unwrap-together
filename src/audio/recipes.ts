@@ -221,7 +221,7 @@ const bells: Recipe = (v) => {
   shakes.forEach((at, i) => {
     const start = at / v.r
     // The shaking dies away.
-    const level = 0.12 * (1 - i * 0.09) * rnd(0.7, 1)
+    const level = 0.1 * (1 - i * 0.09) * rnd(0.7, 1)
     for (let k = 0; k < 3; k++) {
       const f = pitches[Math.floor(rnd(0, pitches.length))] * rnd(0.985, 1.015) * v.r
       const ring = rnd(0.1, 0.22) / v.r
@@ -239,9 +239,9 @@ const bells: Recipe = (v) => {
 /** A soft chord of bells for the reveal: C major, rolled from the bottom, left to ring. */
 const reveal: Recipe = (v) => {
   const notes = [523.25, 659.25, 783.99, 1046.5]
-  let end = bell(v, 261.63, 0.07, 0, 2.6)
+  let end = bell(v, 261.63, 0.045, 0, 2.6)
   notes.forEach((f, i) => {
-    end = Math.max(end, bell(v, f, 0.11 - i * 0.012, (i * 0.075) / v.r, 2.4 - i * 0.2))
+    end = Math.max(end, bell(v, f, 0.075 - i * 0.009, (i * 0.11) / v.r, 2.4 - i * 0.2))
   })
   return end + 0.1
 }

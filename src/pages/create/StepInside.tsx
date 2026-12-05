@@ -1,0 +1,77 @@
+import { useLayoutEffect, useRef, type ChangeEvent } from 'react'
+
+export const LIMITS = { name: 40, message: 280, note: 120, photoBytes: 2.5 * 1024 * 1024 } as const
+
+export interface InsideValues { to: string; from: string; message: string; note: string }
+
+const kb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
+
+/** Step 1, "What's inside?": the photo and the words, laid out like a correspondence card. */
+export function StepInside(p: {
+  values: InsideValues
+  onChange(patch: Partial<InsideValues>): void
+  photoUrl?: string
+  photoBytes?: number
+  photoBusy: boolean
+  onPickPhoto(file: File): void
+}) {
+  const { values: v, onChange } = p
+  const area = useRef<HTMLTextAreaElement>(null)
+
+  // The card grows with the message, one ruled line at a time.
+  useLayoutEffect(() => {
+    const el = area.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [v.message])
+
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // picking the same file again should still fire
+    if (file) p.onPickPhoto(file)
+  }
+
+  return (
+    <>
+      <h1 className="h-step">What’s <em>inside?</em></h1>
+
+      <div className="photo-row">
+        <label className={p.photoBusy ? 'mini-pola busy' : 'mini-pola'} htmlFor="gift-photo">
+          {p.photoUrl ? <img src={p.photoUrl} alt="Your photo" /> : <span className="blank" aria-hidden="true">+</span>}
+        </label>
+        <div>
+          <span className="lab">{p.photoBusy ? 'Photo · shrinking…' : p.photoBytes ? `Photo · ${kb(p.photoBytes)}` : 'Photo'}</span>
+          <p>Shrunk on your phone before upload. Location data is removed.</p>
+          <label className="btn-s" htmlFor="gift-photo">{p.photoUrl ? 'Replace photo' : 'Choose a photo'}</label>
+          <input id="gift-photo" className="sr-only" type="file" accept="image/*" onChange={pick} />
+        </div>
+      </div>
+
+      <div className="two">
+        <label className="field">
+          <span>To</span>
+          <input value={v.to} onChange={(e) => onChange({ to: e.target.value })} maxLength={LIMITS.name}
+            placeholder="Mia" autoComplete="off" autoCapitalize="words" enterKeyHint="next" />
+        </label>
+        <label className="field">
+          <span>From</span>
+          <input value={v.from} onChange={(e) => onChange({ from: e.target.value })} maxLength={LIMITS.name}
+            placeholder="Grandma" autoComplete="off" autoCapitalize="words" enterKeyHint="next" />
+        </label>
+      </div>
+
+      <label className="msg">
+        <span className="lab"><span>Your message · shown in handwriting</span><span>{v.message.length} / {LIMITS.message}</span></span>
+        <textarea ref={area} rows={3} value={v.message} onChange={(e) => onChange({ message: e.target.value })}
+          maxLength={LIMITS.message} placeholder="Write it the way you’d say it." />
+      </label>
+
+      <label className="field" style={{ marginTop: 14 }}>
+        <span>A note for afterwards · optional</span>
+        <input value={v.note} onChange={(e) => onChange({ note: e.target.value })} maxLength={LIMITS.note}
+          placeholder="Look in the garage." autoComplete="off" enterKeyHint="done" />
+      </label>
+    </>
+  )
+}

@@ -1,0 +1,84 @@
+import { useEffect, useState, type JSX } from 'react'
+import { RIBBON_THRESHOLD, clamp01 } from '../../shared/rules'
+
+interface Person { name: string; frame?: Blob }
+
+/** Object URL for the latest camera frame; revoked as soon as the next frame replaces it. */
+function useFrameUrl(frame: Blob | undefined): string | undefined {
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    if (!frame) { setUrl(undefined); return }
+    const next = URL.createObjectURL(frame)
+    setUrl(next)
+    return () => URL.revokeObjectURL(next)
+  }, [frame])
+  return url
+}
+
+const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase()
+
+function Chip({ person, waiting }: { person: Person; waiting?: boolean }) {
+  const url = useFrameUrl(person.frame)
+  if (waiting) return <div className="chip empty" aria-hidden="true">{initial(person.name)}</div>
+  return (
+    <div className="chip" aria-hidden="true">
+      {url ? <><img src={url} alt="" /><span className="tally" /></> : initial(person.name)}
+    </div>
+  )
+}
+
+/** A small felt hat pinned to the stand-in's frame, so nobody mistakes the elf for a person. */
+function ElfMark() {
+  return (
+    <svg className="elf-mark" viewBox="0 0 22 22" aria-hidden="true">
+      <path d="M3 17C5 9 10 4 18 3c-2 4-2 9 0 14Z" fill="#30493C" />
+      <path d="M2.5 17h16" stroke="#EFEAE0" strokeWidth="3.2" strokeLinecap="round" />
+      <circle cx="18.2" cy="3.2" r="2.3" fill="#D9B878" />
+    </svg>
+  )
+}
+
+/**
+ * Spec §7.6, idea 1: one line between two people. Dashed while the partner is away,
+ * solid once they arrive; with `tension` it becomes the grip gauge, both ends closing on the knot.
+ */
+export function PresenceLine(p: {
+  you: { name: string; frame?: Blob }
+  partner: { name: string; online: boolean; frame?: Blob; isElf?: boolean }
+  tension?: { you: number; partner: number }
+}): JSX.Element {
+  const { you, partner, tension } = p
+  const t = tension && { you: clamp01(tension.you), partner: clamp01(tension.partner) }
+  const mark = `${RIBBON_THRESHOLD * 50}%`
+  const status = partner.online ? (partner.isElf ? 'stand-in' : 'here') : 'not here yet'
+  const label = `${you.name}, you, and ${partner.name}, ${status}` +
+    (t ? `. Grip: you ${Math.round(t.you * 100)}, ${partner.name} ${Math.round(t.partner * 100)}` : '')
+
+  return (
+    <div role="img" aria-label={label}>
+      <div className="pair">
+        <Chip person={you} />
+        {t ? (
+          <div className="gauge">
+            <div className="track" />
+            <div className="mark" style={{ left: mark }} />
+            <div className="mark" style={{ right: mark }} />
+            <div className="fill me" style={{ width: `${t.you * 50}%` }} />
+            <div className="fill them" style={{ width: `${t.partner * 50}%` }} />
+            <div className={t.you >= RIBBON_THRESHOLD && t.partner >= RIBBON_THRESHOLD ? 'knot lit' : 'knot'} />
+          </div>
+        ) : (
+          <div className={partner.online ? 'thread' : 'thread wait'} />
+        )}
+        <div className="chip-wrap">
+          {partner.isElf && <ElfMark />}
+          <Chip person={partner} waiting={!partner.online} />
+        </div>
+      </div>
+      <div className="pair-cap mono" aria-hidden="true">
+        <span>{you.name} · you</span>
+        <span>{partner.name}{partner.online ? (partner.isElf ? ' · stand-in' : '') : ' · not here yet'}</span>
+      </div>
+    </div>
+  )
+}

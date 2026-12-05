@@ -1,0 +1,22 @@
+import { BoxArt } from '../ui/SetArt'
+
+/**
+ * The landing's subject: the gift on the seamless backdrop, under one soft key light.
+ *
+ * This is a still stand-in. Its body will be swapped for the live studio `Stage` with a slowly
+ * turning wrapped box; keep the outer `.hero` element (full-bleed layer behind the landing's
+ * first screen) and the subject where `.hero-obj` puts it: low centre on phones, right of the
+ * headline on desktop. Needs <SetArtDefs /> mounted on the page.
+ */
+export function LandingHero() {
+  return (
+    <div className="hero" aria-hidden="true">
+      <div className="hero-drop" />
+      <div className="hero-obj">
+        <BoxArt viewBox="40 150 360 320" />
+        <div className="crop" />
+        <span className="hero-cap mono">Plate I · Bone paper, cinnabar satin</span>
+      </div>
+    </div>
+  )
+}

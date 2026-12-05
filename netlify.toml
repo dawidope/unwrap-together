@@ -1,0 +1,26 @@
+[build]
+command = "npm run build"
+publish = "dist"
+
+[build.environment]
+NODE_VERSION = "24"
+
+[[redirects]]
+from = "/new"
+to = "/index.html"
+status = 200
+
+[[redirects]]
+from = "/demo"
+to = "/index.html"
+status = 200
+
+[[redirects]]
+from = "/lab"
+to = "/index.html"
+status = 200
+
+[[redirects]]
+from = "/g/*"
+to = "/index.html"
+status = 200

@@ -1,30 +1,15 @@
-import { useEffect, useState, type JSX } from 'react'
+import type { JSX } from 'react'
 import { RIBBON_THRESHOLD, clamp01 } from '../../shared/rules'
+import { FrameBubble } from './FrameBubble'
 
 interface Person { name: string; frame?: Blob }
 
-/** Object URL for the latest camera frame; revoked as soon as the next frame replaces it. */
-function useFrameUrl(frame: Blob | undefined): string | undefined {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    if (!frame) { setUrl(undefined); return }
-    const next = URL.createObjectURL(frame)
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [frame])
-  return url
-}
-
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase()
 
-function Chip({ person, waiting }: { person: Person; waiting?: boolean }) {
-  const url = useFrameUrl(person.frame)
+function Chip({ person, waiting, mirrored }: { person: Person; waiting?: boolean; mirrored?: boolean }) {
   if (waiting) return <div className="ut-chip ut-empty" aria-hidden="true">{initial(person.name)}</div>
-  return (
-    <div className="ut-chip" aria-hidden="true">
-      {url ? <><img src={url} alt="" /><span className="ut-tally" /></> : initial(person.name)}
-    </div>
-  )
+  if (person.frame) return <FrameBubble frame={person.frame} live mirrored={mirrored} label={person.name} />
+  return <div className="ut-chip" aria-hidden="true">{initial(person.name)}</div>
 }
 
 /** A small felt hat pinned to the stand-in's frame, so nobody mistakes the elf for a person. */
@@ -57,7 +42,7 @@ export function PresenceLine(p: {
   return (
     <div role="img" aria-label={label}>
       <div className="ut-pair">
-        <Chip person={you} />
+        <Chip person={you} mirrored />
         {t ? (
           <div className="ut-gauge">
             <div className="ut-track" />

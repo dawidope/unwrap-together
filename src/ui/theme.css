@@ -270,6 +270,29 @@
 .ut-share-wait{margin:16px 0 0}
 .ut-share-again{align-self:center;font-size:10.5px;margin-top:4px}
 
+/* ───────── camera: flipbook chips, the consent strip, the reaction clip ───────── */
+.ut-chip img.ut-mirror{transform:scaleX(-1)}
+.ut-cam{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:inherit;cursor:pointer}
+p.ut-cam{cursor:default;opacity:.8}
+.ut-cam-dot{width:8px;height:8px;border-radius:50%;border:1px solid currentColor}
+.ut-cam-dot.ut-on{background:var(--cinnabar);border-color:var(--cinnabar)}
+.ut-cam-state{min-width:3ch;opacity:.7}
+.ut-consent h3{font-family:var(--serif);font-weight:400;font-size:25px;letter-spacing:-.018em;line-height:1.1;margin:12px 0 4px;overflow-wrap:anywhere}
+.ut-consent p{font-size:13.5px;line-height:1.4;color:var(--onset)}
+.ut-strip{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;background:var(--ink);padding:5px 5px 4px;list-style:none;margin:0}
+.ut-strip li{min-width:0}
+.ut-strip img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:var(--onset)}
+.ut-strip .ut-mono{display:block;font-size:7.5px;letter-spacing:.04em;line-height:1;color:var(--dimtext);padding:4px 1px 0}
+.ut-consent-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.ut .ut-consent-row .ut-btn-s{min-height:52px;font-size:15px;background:transparent;color:var(--ink);overflow-wrap:anywhere}
+.ut-consent-row .ut-btn-s[disabled]{opacity:.55;cursor:default}
+.ut-consent .ut-consent-err{color:var(--cinnabar);margin-top:8px}
+.ut-consent .ut-consent-end,p.ut-consent-end{font-family:var(--serif);font-size:19px;line-height:1.3;color:var(--ink);margin-top:12px}
+.ut-reaction{background:#fff;padding:10px 10px 8px;max-width:260px;margin:0;box-shadow:0 0 0 1px rgba(28,26,23,.12),0 18px 26px -18px rgba(28,26,23,.5)}
+.ut-reaction img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:var(--bone)}
+.ut-reaction figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;color:var(--graphite)}
+.ut .ut-reaction .ut-btn-s{min-width:76px;color:var(--ink)}
+
 /* ───────── motion ───────── */
 .ut-sway{transform-box:view-box;transform-origin:195px 0;animation:sway 3.4s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}

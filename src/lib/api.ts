@@ -57,3 +57,31 @@ export async function getGift(id: string): Promise<GiftPublic> {
 export async function createDemo(mode: Mode): Promise<CreatedGift> {
   return readJson<CreatedGift>(await fetch(`/api/demo?mode=${mode}`, { method: 'POST' }))
 }
+
+const REACTION_TIMEOUT_MS = 30_000
+
+/** Uploads the recipient's reaction clip (JPEG data URLs). Rejects with ApiError 409 if one was already sent. */
+export async function postReaction(id: string, frames: string[]): Promise<void> {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), REACTION_TIMEOUT_MS)
+  try {
+    await readJson<unknown>(await fetch(`/api/reactions/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ frames }),
+      signal: abort.signal,
+    }))
+  } catch (e) {
+    if (abort.signal.aborted) throw new ApiError(0, 'The network is slow — please try again.')
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The reaction clip for the giver; null while none has been sent. */
+export async function getReaction(id: string, k: string): Promise<string[] | null> {
+  const res = await fetch(`/api/reactions/${encodeURIComponent(id)}?k=${encodeURIComponent(k)}`)
+  if (res.status === 404) return null
+  return (await readJson<{ frames: string[] }>(res)).frames
+}

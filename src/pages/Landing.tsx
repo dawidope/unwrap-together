@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router'
 import { PinataArt, SetArtDefs } from '../ui/SetArt'
 import { LandingHero } from './LandingHero'
+import { startFresh } from '../lib/startFresh'
 
 /** A real QR for the demo, so a judge at a desk can take the other end on their phone. */
 function DemoQr() {
@@ -39,7 +40,7 @@ export default function Landing() {
             <nav>
               <a href="#how">How it works</a>
               <a className="ut-d-only" href="#server">Under the hood</a>
-              <Link className="ut-d-only ut-cta" to="/new">Wrap a gift</Link>
+              <Link className="ut-d-only ut-cta" to="/new" onClick={startFresh}>Wrap a gift</Link>
             </nav>
           </header>
 
@@ -56,7 +57,7 @@ export default function Landing() {
               <Link className="ut-btn ut-btn-ink" to="/demo">
                 <span>Try it now<small><span className="ut-m-only">2 minutes · we lend you a partner</span><span className="ut-d-only">2 minutes · no account</span></small></span><span className="ut-arrow">→</span>
               </Link>
-              <Link className="ut-btn ut-btn-line" to="/new"><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
+              <Link className="ut-btn ut-btn-line" to="/new" onClick={startFresh}><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
             </div>
             <div className="ut-foot ut-mono">
               <Link className="ut-textlink" to="/demo?mode=box"><span>or try the Box →</span></Link>
@@ -86,7 +87,7 @@ export default function Landing() {
           <li><b><i>03</i>Open together</b>It only opens when you are both there. Pull the ribbon as one, or hold the rope while they swing.</li>
         </ol>
         <div className="ut-stack">
-          <Link className="ut-btn ut-btn-ink" to="/new"><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
+          <Link className="ut-btn ut-btn-ink" to="/new" onClick={startFresh}><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
         </div>
       </section>
 

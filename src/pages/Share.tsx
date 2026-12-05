@@ -3,25 +3,7 @@ import { Link } from 'react-router'
 import type { LookId, Mode } from '../../shared/protocol'
 import { PresenceLine } from '../ui/PresenceLine'
 import { BoxArt, PinataArt } from '../ui/SetArt'
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    // No clipboard API on plain-http origins (a phone on the LAN dev server): use a selection.
-    const el = document.createElement('textarea')
-    el.value = text
-    el.setAttribute('readonly', '')
-    el.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
-    document.body.appendChild(el)
-    el.select()
-    let ok = false
-    try { ok = document.execCommand('copy') } catch { /* stays false */ }
-    el.remove()
-    return ok
-  }
-}
+import { copyText } from '../lib/copyText'
 
 /**
  * The second state of /new (the giver key is already remembered by the time this renders): two links that must never be confused, so they are two objects.

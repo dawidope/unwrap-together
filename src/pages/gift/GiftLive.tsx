@@ -234,7 +234,7 @@ export function GiftLive(p: {
     : day(openedOn) ? `Opened on ${day(openedOn)}` : 'Opened together'
 
   return (
-    <main className={`ut ut-gift${dark ? ' ut-on-dark' : ''}${room.paused ? ' ut-paused' : ''}${banner ? ' ut-has-demob' : ''}`}>
+    <main className={`ut ut-gift${dark ? ' ut-on-dark' : ''}${room.paused ? ' ut-paused' : ''}${banner ? ' ut-has-demob' : ''}${inFilm || revealing ? ' ut-still' : ''}`}>
       <Stage set={stage.set} dim={stage.dim} dolly={stage.dolly} cameraTarget={stage.aim} cameraEase={stage.ease}>
         <GiftScene
           gift={gift}
@@ -284,6 +284,7 @@ export function GiftLive(p: {
               partner={{ name: partner, role: partnerRole!, online: partnerOnline, isElf: elf }}
               gauge={gauge}
               call={live ? call : undefined}
+              still={inFilm || revealing}
             />
           )}
         </header>

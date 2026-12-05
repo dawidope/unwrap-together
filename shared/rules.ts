@@ -11,7 +11,7 @@ export const PINATA_INTRO_MS = 3000            // 'together' phase length in pin
 export const MAX_FRAME_BYTES = 65_536
 export const MAX_FRAMES_PER_SEC = 12
 /** WebRTC signalling through the room: one message's JSON, at most, and how many a sender may pass on per second. */
-export const MAX_RTC_CHARS = 16_384
+export const MAX_RTC_CHARS = 65_536
 export const MAX_RTC_PER_SEC = 50
 
 export function clamp01(n: number): number {

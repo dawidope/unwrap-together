@@ -166,6 +166,27 @@ describe('Rooms', () => {
     expect(rec.msgs().filter((m) => m.t === 'rtc')).toHaveLength(0)
   })
 
+  it('tells the other seat to hang up when a seat changes hands', async () => {
+    const g = await makeGift()
+    const g1 = await join(g.id, 'g1', KEY)
+    const rec = await join(g.id, 'r')
+    const bye = (s: FakeSocket) => s.msgs().filter((m) => m.t === 'rtc' && m.data.kind === 'bye')
+    // The first holder of a seat is no change of hands.
+    expect(bye(g1)).toHaveLength(0)
+    expect(bye(rec)).toHaveLength(0)
+    // The same giver on another device: the recipient's call with the old one is over.
+    const g2 = await join(g.id, 'g2', KEY)
+    await flush()
+    expect(bye(rec)).toHaveLength(1)
+    expect(bye(g1)).toHaveLength(0)
+    expect(bye(g2)).toHaveLength(0)
+    // The recipient coming back on the same client (a reconnect) is not a new person.
+    const rec2 = await join(g.id, 'r')
+    await flush()
+    expect(bye(g2)).toHaveLength(0)
+    expect(bye(rec2)).toHaveLength(0)
+  })
+
   it('drops oversized rtc', async () => {
     const g = await makeGift()
     const giver = await join(g.id, 'g', KEY)

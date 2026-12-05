@@ -1,7 +1,6 @@
 import { MAX_FRAMES_PER_SEC } from '../../shared/rules'
 import type { RoomConnection } from '../net/socket'
 import { FALLBACK_FPS, nextQuality } from './rtcLogic'
-import { VIDEO } from './media'
 
 /** Kept under the server's MAX_FRAME_BYTES with room to spare; a frame that cannot fit is skipped. */
 const MAX_SEND_BYTES = 60_000
@@ -64,36 +63,6 @@ export function sendFlipbook(
     stop() {
       stopped = true
       clearInterval(timer)
-    },
-  }
-}
-
-/**
- * The flipbook on its own camera: turns the front camera on and relays it. Resolves to null when there
- * is no camera or permission is refused. `stop()` also turns the camera off.
- */
-export async function startFlipbook(
-  conn: FlipbookLine,
-  o: { width?: number; fps?: number; onFrame?: (jpeg: Blob) => void } = {},
-): Promise<{ stop(): void; video: HTMLVideoElement } | null> {
-  let stream: MediaStream
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO, audio: false })
-  } catch {
-    return null
-  }
-  const video = document.createElement('video')
-  video.muted = true
-  video.playsInline = true
-  video.srcObject = stream
-  void video.play().catch(() => { /* frames start once the page lets it play */ })
-  const sending = sendFlipbook(video, conn, o)
-  return {
-    video,
-    stop() {
-      sending.stop()
-      for (const track of stream.getTracks()) track.stop()
-      video.srcObject = null
     },
   }
 }

@@ -199,6 +199,7 @@ export class Rooms {
     // Who sits where before: a newcomer may take somebody's seat (the newest connection wins it).
     const before = new Map<Client, string>()
     for (const c of entry.clients) if (c.clientId !== null) before.set(c, entry.room.roleOf(c.clientId))
+    const holders = { giver: entry.room.holder('giver'), recipient: entry.room.holder('recipient') }
     entry.clients.add(client)
     const { out } = entry.room.join(client.clientId!, giverKeyValid)
     this.route(entry, client, out)
@@ -206,6 +207,13 @@ export class Rooms {
     // Whoever lost (or changed) a seat is told, with a fresh welcome: otherwise it would go on acting a part the room no longer gives it.
     for (const [c, role] of before) {
       if (entry.clients.has(c) && entry.room.roleOf(c.clientId!) !== role) sendJson(c.socket, entry.room.welcome(c.clientId!))
+    }
+    // A seat that changed hands (the same person on another device, say): the other seat's call was
+    // with the old holder, so it hangs up now rather than waiting for the call to notice.
+    for (const role of ['giver', 'recipient'] as const) {
+      const was = holders[role]
+      if (was === null || was === entry.room.holder(role)) continue
+      this.sendToSeat(entry, role === 'giver' ? 'recipient' : 'giver', { t: 'rtc', data: { kind: 'bye' } })
     }
     this.afterActivity(entry)
   }
@@ -297,9 +305,14 @@ export class Rooms {
     const signal = cleanRtcSignal(data)
     if (!signal) return
     const other = role === 'giver' ? 'recipient' : 'giver'
-    const out = JSON.stringify({ t: 'rtc', data: signal } satisfies ServerMsg)
+    this.sendToSeat(entry, other, { t: 'rtc', data: signal }, client.clientId)
+  }
+
+  /** To every socket of whoever holds `seat` (never the elf, which has none), except `not`. */
+  private sendToSeat(entry: Entry, seat: 'giver' | 'recipient', msg: ServerMsg, not: string | null = null): void {
+    const out = JSON.stringify(msg)
     for (const c of entry.clients) {
-      if (c.clientId !== null && c.clientId !== client.clientId && entry.room.roleOf(c.clientId) === other) {
+      if (c.clientId !== null && c.clientId !== not && entry.room.roleOf(c.clientId) === seat) {
         try { c.socket.send(out) } catch { /* socket gone */ }
       }
     }

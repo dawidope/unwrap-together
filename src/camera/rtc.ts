@@ -1,10 +1,18 @@
 import type { RtcCandidate, RtcSignal } from '../../shared/protocol'
 import {
-  CONNECT_TIMEOUT_MS, DISCONNECT_GRACE_MS, IDLE_RETRY_POLITE_MS, POLITE_DELAY_MS, RETRY_AFTER_MS, iceConfig, isPolite, isStale, liveRemote,
+  CONNECT_TIMEOUT_MS, DISCONNECT_GRACE_MS, IDLE_RETRY_POLITE_MS, PARTNER_GRACE_MS, POLITE_DELAY_MS, RETRY_AFTER_MS, iceConfig, isPolite, isStale, liveRemote,
   nextLink, peerState, pickTransceiver, sdpSession, type Link, type LinkEvent, type MediaKind, type SeatRole,
 } from './rtcLogic'
 
 const KINDS: readonly MediaKind[] = ['audio', 'video']
+
+/** Development only: the largest description seen so far, to keep an eye on the room's size cap for signals. */
+let largestSdp = 0
+function noteSdp(sdp: string, way: 'sent' | 'received'): void {
+  if (!import.meta.env.DEV || sdp.length <= largestSdp) return
+  largestSdp = sdp.length
+  console.debug(`[rtc] largest SDP so far: ${sdp.length} chars (${way})`)
+}
 
 function toCandidate(c: RTCIceCandidate): RtcCandidate {
   const out: RtcCandidate = { candidate: c.candidate }
@@ -28,7 +36,6 @@ export class Peer {
   private readonly say: (s: RtcSignal) => void
   private local: MediaStream | null = null
   private makingOffer = false
-  private answerPending = false
   private closed = false
   private chain: Promise<unknown> = Promise.resolve()
 
@@ -121,6 +128,7 @@ export class Peer {
       // Only an offer still standing: if the other side's offer came in meanwhile (and this one was
       // rolled back for it), the answer to theirs is sent where it is made.
       if (this.closed || !d || d.type !== 'offer' || this.pc.signalingState !== 'have-local-offer') return
+      noteSdp(d.sdp, 'sent')
       this.say({ kind: 'offer', sdp: d.sdp })
     } catch {
       /* overtaken by the other side's offer; negotiation goes on from there */
@@ -139,10 +147,12 @@ export class Peer {
       return 'ok'
     }
     if (sig.kind === 'bye') return 'ok'
+    noteSdp(sig.sdp, 'received')
     const session = sdpSession(sig.sdp)
     if (isStale(this.remoteSession, session)) return 'stale'
     if (sig.kind === 'offer') {
-      const ready = !this.makingOffer && (this.pc.signalingState === 'stable' || this.answerPending)
+      // Signals are handled one at a time, so nothing of this side's is half applied here.
+      const ready = !this.makingOffer && this.pc.signalingState === 'stable'
       // Both offered at once: the impolite side keeps its own offer and waits for the answer to it.
       if (!ready && !this.polite) return 'ok'
       // The polite side gives way. A connection never negotiated yet is simply replaced by a fresh one
@@ -152,19 +162,17 @@ export class Peer {
     } else if (this.pc.signalingState !== 'have-local-offer') {
       return 'ok' // an answer to nothing asked
     }
-    this.answerPending = sig.kind === 'answer'
-    try {
-      await this.pc.setRemoteDescription({ type: sig.kind, sdp: sig.sdp })
-    } finally {
-      this.answerPending = false
-    }
+    await this.pc.setRemoteDescription({ type: sig.kind, sdp: sig.sdp })
     if (session) this.remoteSession = session
     if (sig.kind === 'offer') {
       // Send on the sections the offer just opened, in this very answer.
       await this.attach()
       await this.pc.setLocalDescription()
       const d = this.pc.localDescription
-      if (!this.closed && d) this.say({ kind: 'answer', sdp: d.sdp })
+      if (!this.closed && d) {
+        noteSdp(d.sdp, 'sent')
+        this.say({ kind: 'answer', sdp: d.sdp })
+      }
     }
     return 'ok'
   }
@@ -222,6 +230,8 @@ export class CallLink {
   private connectTimer: ReturnType<typeof setTimeout> | undefined
   private graceTimer: ReturnType<typeof setTimeout> | undefined
   private retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** The partner's seat is empty: the call is hung up when this goes off, unless they came back. */
+  private leaveTimer: ReturnType<typeof setTimeout> | undefined
   private last: CallView = { link: 'idle', video: null, audio: null }
   /** The other side's candidates since its last offer: a connection made fresh to answer that offer gets them too. */
   private sinceOffer: RtcSignal[] = []
@@ -239,10 +249,22 @@ export class CallLink {
     this.here = o.here
     this.local = o.local
     if (!o.here) {
-      // They left: their side of the call is gone with them. Nothing to say goodbye to.
-      this.drop()
+      if (this.peer) {
+        // Their seat emptied because their socket dropped, which says little about the call: it runs
+        // device to device. Hang up only if they stay away (nothing to say goodbye to then).
+        void this.peer.setLocal(o.local)
+        this.leaveTimer ??= setTimeout(() => {
+          this.leaveTimer = undefined
+          if (!this.here) this.drop()
+        }, PARTNER_GRACE_MS)
+        this.emit()
+      } else {
+        this.drop()
+      }
       return
     }
+    clearTimeout(this.leaveTimer)
+    this.leaveTimer = undefined
     if (this.peer) void this.peer.setLocal(o.local)
     else if (o.local) this.openSoon(this.polite ? POLITE_DELAY_MS : 0)
     this.emit()
@@ -330,7 +352,8 @@ export class CallLink {
     clearTimeout(this.startTimer)
     clearTimeout(this.connectTimer)
     clearTimeout(this.graceTimer)
-    this.startTimer = this.connectTimer = this.graceTimer = undefined
+    clearTimeout(this.leaveTimer)
+    this.startTimer = this.connectTimer = this.graceTimer = this.leaveTimer = undefined
     this.peer?.close()
     this.peer = null
     if (!this.here) {

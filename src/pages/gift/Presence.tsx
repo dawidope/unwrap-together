@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode } from 'react'
+import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import { FaceWindow, MicButton } from '../../ui/FaceWindow'
 import { PresenceLine, selfName } from '../../ui/PresenceLine'
 import { LiveElf } from './LiveElf'
@@ -17,6 +17,8 @@ export function Presence(p: {
   gauge: boolean
   /** This side of the call; absent where there is no call (a revisit). */
   call?: Pick<Call, 'hasMic' | 'micOn' | 'toggleMic' | 'unlockAudio'>
+  /** The climax or the reveal is on: the set needs all its room, so no window stays (or gets) enlarged. */
+  still?: boolean
 }): JSX.Element {
   const grip = useLive((s) => s.pull)
   const local = useLive((s) => s.local)
@@ -26,30 +28,38 @@ export function Presence(p: {
   const voice = useLive((s) => s.voice)
   const deaf = useLive((s) => s.deaf)
   const [big, setBig] = useState<'you' | 'them' | null>(null)
+  const { you, partner, call, still } = p
+  useEffect(() => {
+    if (still) setBig(null)
+  }, [still])
 
-  const { you, partner, call } = p
-  const person = partner.online && !partner.isElf
   const elf = partner.isElf && partner.online
+  // Their picture comes device to device: it stays up through a short drop of their socket.
+  const theirVideo = partner.isElf ? undefined : remote
+  const person = (partner.online && !partner.isElf) || !!theirVideo
   const mine = local && local.getVideoTracks().length > 0 ? local : undefined
-  const theirVideo = person ? remote : undefined
   const theirFrame = person && !theirVideo ? theirs : undefined
   const tension = p.gauge ? { you: grip[you.role], partner: grip[partner.role] } : undefined
   const portrait = (size: number) => (elf ? <LiveElf size={size} /> : undefined)
 
-  // No camera on either end: the line as it always was, two initials.
-  if (!local && !theirVideo && !theirFrame) {
-    return <PresenceLine you={{ name: you.name }} partner={{ ...partner, portrait: portrait(52) }} tension={tension} />
-  }
-
-  const micOff = !!call?.hasMic && !call.micOn
-  const flip = (side: 'you' | 'them') => setBig((b) => (b === side ? null : side))
   let note: ReactNode = null
   if (deaf && voice && call) {
+    // Also with no picture at all: a partner on mic only is still someone to hear.
     note = <button type="button" className="ut-hear" onClick={call.unlockAudio}>Tap to hear {partner.name}</button>
   } else if (link === 'fallback' && person) {
     note = 'Voice unavailable on this network'
   } else if (link === 'connecting' && person && local) {
     note = `Calling ${partner.name}…`
+  }
+
+  // No camera on either end: the line as it always was, two initials (and the call's word, if any).
+  if (!local && !theirVideo && !theirFrame) {
+    return <PresenceLine you={{ name: you.name }} partner={{ ...partner, portrait: portrait(52) }} tension={tension} note={note} />
+  }
+
+  const micOff = !!call?.hasMic && !call.micOn
+  const flip = (side: 'you' | 'them') => {
+    if (!still) setBig((b) => (b === side ? null : side))
   }
 
   return (
@@ -79,9 +89,9 @@ export function Presence(p: {
             stream={theirVideo}
             frame={theirFrame}
             portrait={portrait(96)}
-            away={!partner.online}
+            away={!partner.online && !theirVideo}
             live={!!(theirVideo || theirFrame)}
-            caption={`${partner.name}${!partner.online ? ' · not here yet' : elf ? ' · stand-in' : theirVideo || theirFrame ? ' · live' : ''}`}
+            caption={`${partner.name}${theirVideo || theirFrame ? ' · live' : !partner.online ? ' · not here yet' : elf ? ' · stand-in' : ''}`}
             big={big === 'them'}
             onBig={() => flip('them')}
           />

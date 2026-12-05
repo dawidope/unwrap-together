@@ -14,6 +14,11 @@ export const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun1.l.googl
 export const CONNECT_TIMEOUT_MS = 8000
 /** The polite side waits this long before it offers, so the two rarely offer at the same moment. */
 export const POLITE_DELAY_MS = 900
+/**
+ * The partner's seat went empty (their socket dropped): the call itself runs device to device and may
+ * well be fine, so it is kept this long before it is hung up, in case they are back by then.
+ */
+export const PARTNER_GRACE_MS = 5000
 /** A call that dropped to "disconnected" gets this long to come back by itself before its ICE restarts. */
 export const DISCONNECT_GRACE_MS = 2500
 /** While on the flipbook, the giver tries a fresh device-to-device call after these pauses, then stops trying. */

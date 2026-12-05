@@ -65,6 +65,10 @@ export function PresenceLine(p: {
       <span>{partner.name}{partner.online ? (partner.isElf ? ' · stand-in' : '') : ' · not here yet'}</span>
     </div>
   )
+  // A word is clipped to two lines; a button (Tap to hear) is not, so its whole tap area stays.
+  const note = p.note == null || p.note === false ? null : typeof p.note === 'string'
+    ? <div className="ut-call-note ut-mono">{p.note}</div>
+    : <div className="ut-call-act ut-mono">{p.note}</div>
 
   if (faces) {
     return (
@@ -74,7 +78,7 @@ export function PresenceLine(p: {
           <div className="ut-mid">
             {caption}
             {line}
-            <div className="ut-call-note ut-mono">{p.note}</div>
+            {note ?? <div className="ut-call-note" />}
           </div>
           {partner.face}
         </div>
@@ -83,7 +87,7 @@ export function PresenceLine(p: {
   }
 
   return (
-    <div className="ut-line" role="img" aria-label={label}>
+    <div className="ut-line" role={note ? 'group' : 'img'} aria-label={label}>
       <div className="ut-pair">
         <Chip name={you.name} />
         {line}
@@ -97,6 +101,8 @@ export function PresenceLine(p: {
         </div>
       </div>
       {caption}
+      {/* No faces (no camera on either end), and still a call: the voice, or word of it, under the line. */}
+      {note && <div className="ut-solo-note">{note}</div>}
     </div>
   )
 }

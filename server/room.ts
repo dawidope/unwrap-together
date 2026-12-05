@@ -62,6 +62,11 @@ export class Room {
     return 'spectator'
   }
 
+  /** The client id that holds a seat (connected or not), or null; the elf is not a holder. */
+  holder(role: SeatRole): string | null {
+    return this.seats[role].clientId
+  }
+
   /** What a client is told when it comes in, or when its seat changes under it. */
   welcome(clientId: string): ServerMsg {
     return { t: 'welcome', you: this.roleOf(clientId), state: this.state(), gift: toPublic(this.gift) }

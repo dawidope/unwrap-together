@@ -218,9 +218,22 @@ export function useCall(o: {
     [],
   )
 
-  // --- the call ---
+  // The seat went to someone else (this link opened on another device): a spectator has no switch,
+  // so nothing of this device may keep capturing.
   useEffect(() => {
-    if (!seat) return
+    if (seat || (!current.current && !touched.current)) return
+    ask.current++
+    stopLocal()
+    setOn(false)
+    remember(false)
+  }, [seat, stopLocal])
+
+  // --- the call ---
+  // Only on a live opening: a revisit, or a page that came after the reveal, has no switch, so it
+  // takes no call either (the other side's picture and voice would come in unasked).
+  const callable = seat !== null && o.live
+  useEffect(() => {
+    if (!seat || !o.live) return
     const l = new CallLink({ role: seat, send: (data) => line.send({ t: 'rtc', data }), blocked: rtcOff(), onView: show })
     link.current = l
     const off = takeSignals((data) => l.signal(data))
@@ -230,11 +243,11 @@ export function useCall(o: {
       if (link.current === l) link.current = null
       show({ link: 'idle', video: null, audio: null })
     }
-  }, [seat, line, show])
+  }, [seat, o.live, line, show])
 
   useEffect(() => {
-    link.current?.update({ here: o.here && seat !== null, local: stream })
-  }, [o.here, seat, stream])
+    link.current?.update({ here: o.here && callable, local: stream })
+  }, [o.here, callable, stream])
 
   // The socket came back (and the room welcomed this side again): the call gets new candidates.
   const wasOnline = useRef(o.online)
@@ -253,7 +266,7 @@ export function useCall(o: {
 
   // ...and the partner's, the other way.
   useEffect(() => {
-    if (!o.partner) return
+    if (!o.partner || !o.live) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = roomEvents.on((e) => {
       if (e.t !== 'frame' || e.role !== o.partner) return
@@ -266,7 +279,7 @@ export function useCall(o: {
       clearTimeout(timer)
       useLive.setState({ theirs: undefined })
     }
-  }, [o.partner])
+  }, [o.partner, o.live])
 
   return {
     on,

@@ -1,4 +1,4 @@
-import type { ClientMsg, Phase, Role, RoomState, ServerMsg } from '../shared/protocol.ts'
+import type { ClientMsg, Phase, Role, RoomState, ServerMsg, TailPoint } from '../shared/protocol.ts'
 import {
   TILE_COUNT, PEEL_REVEAL_RATIO, RIBBON_THRESHOLD, RIBBON_HOLD_MS, PULL_STALE_MS,
   PINATA_HP, SWING_COOLDOWN_MS, PINATA_INTRO_MS, damageFor, clamp01, clampUnit,
@@ -17,6 +17,21 @@ export const BOT_CLIENT_ID = 'bot'
 type SeatRole = 'giver' | 'recipient'
 interface Seat { clientId: string | null; connected: boolean }
 interface Pull { value: number; at: number }
+
+/** How far from the box's middle, and how high above the floor, a hand on the ribbon can be said to be. */
+const TAIL_REACH = 2
+
+/**
+ * A client's word for where its tail end is, made safe to pass on: three
+ * finite numbers, brought into the space round the box. Anything else is no
+ * position at all (the pull itself still counts).
+ */
+function tailPoint(p: unknown): TailPoint | undefined {
+  if (!Array.isArray(p) || p.length !== 3) return undefined
+  for (const v of p) if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  const within = (v: number, lo: number) => Math.min(TAIL_REACH, Math.max(lo, v))
+  return [within(p[0], -TAIL_REACH), within(p[1], 0), within(p[2], -TAIL_REACH)]
+}
 
 export class Room {
   readonly gift: GiftRecord
@@ -128,7 +143,9 @@ export class Room {
         if (typeof msg.amount !== 'number' || !Number.isFinite(msg.amount)) return out
         const value = clamp01(msg.amount)
         this.ribbon[role] = { value, at: this.deps.now() }
-        out.push({ to: 'others', msg: { t: 'pull', role, amount: value } })
+        // Where their hand has the ribbon is only a picture for the other screens: passed on, never kept.
+        const p = tailPoint(msg.p)
+        out.push({ to: 'others', msg: p ? { t: 'pull', role, amount: value, p } : { t: 'pull', role, amount: value } })
         this.advance(out)
         return out
       }

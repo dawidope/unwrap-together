@@ -74,6 +74,44 @@ describe('Room', () => {
     expect(out.some((o) => o.msg.t === 'state')).toBe(true)
   })
 
+  it('relays the tail position with a pull', () => {
+    const { room } = setup()
+    both(room)
+    const out = room.handle('G', { t: 'pull', amount: 0.6, p: [-1.2, 0.3, 0.65] })
+    expect(out).toContainEqual({ to: 'others', msg: { t: 'pull', role: 'giver', amount: 0.6, p: [-1.2, 0.3, 0.65] } })
+    // A hand may hold its end without pulling: the position still goes out.
+    expect(room.handle('R', { t: 'pull', amount: 0, p: [0.1, 1.2, 0.4] })).toContainEqual({
+      to: 'others', msg: { t: 'pull', role: 'recipient', amount: 0, p: [0.1, 1.2, 0.4] },
+    })
+    // Without one (an older client, or a release) the message is as it always was.
+    expect(room.handle('G', { t: 'pull', amount: 0 })).toContainEqual({ to: 'others', msg: { t: 'pull', role: 'giver', amount: 0 } })
+    // It is a picture for the other screen, not the room's state: nothing of it is kept.
+    expect(JSON.stringify(room.state())).not.toContain('"p"')
+    expect(JSON.stringify(room.snapshot())).not.toContain('"p"')
+    expect(room.state().ribbon).toEqual({ giver: 0, recipient: 0 })
+  })
+
+  it('drops non-finite or out-of-range positions', () => {
+    const { room } = setup()
+    both(room)
+    const relayed = (p: unknown) => {
+      const out = room.handle('G', { t: 'pull', amount: 0.5, p } as never)
+      const msg = out.find((o) => o.msg.t === 'pull')!.msg as { amount: number; p?: number[] }
+      expect(msg.amount).toBe(0.5)
+      return msg.p
+    }
+    // Not three finite numbers: the pull counts, the position is left out.
+    for (const bad of [[NaN, 0, 0], [0, Infinity, 0], [1, 2], [1, 2, 3, 4], ['1', 0, 0], 'abc', null, { 0: 1, 1: 1, 2: 1, length: 3 }]) {
+      expect(relayed(bad)).toBeUndefined()
+    }
+    // Outside the space round the box: brought back to its edge.
+    expect(relayed([9, -3, -1e9])).toEqual([2, 0, -2])
+    expect(relayed([-2.5, 2.5, 1.5])).toEqual([-2, 2, 1.5])
+    // And only where a pull is taken at all.
+    const open = toOpen({})
+    expect(open.room.handle('G', { t: 'pull', amount: 0.5, p: [0, 1, 0] })).toEqual([])
+  })
+
   it('stale pull does not count', () => {
     const { room, clock } = setup()
     both(room)

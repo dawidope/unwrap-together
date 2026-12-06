@@ -6,7 +6,7 @@
  */
 
 export const HAND = '"Reenie Beanie", "Bradley Hand", cursive'
-const MONO = '"DM Mono", ui-monospace, monospace'
+const LABEL = 'Figtree, "Helvetica Neue", Arial, sans-serif'
 const INK = '#26221d'
 const PRINT = '#fffefb'
 const SLIP = '#EFEAE0'
@@ -28,7 +28,7 @@ const LEADING = 0.96
 
 /**
  * Calls `draw` when the print can be written: once the handwriting face and
- * the mono face of the "P.S." have arrived. If they are slow, `draw` is
+ * the face of the "P.S." have arrived. If they are slow, `draw` is
  * called after 2.5 s anyway (a print in a fallback face beats no print) and
  * again when they do arrive. Returns a function that stops it.
  */
@@ -42,7 +42,7 @@ export function whenFacesReady(draw: () => void): () => void {
   const late = setTimeout(() => {
     if (live && !arrived) draw()
   }, 2500)
-  const faces = [`32px ${HAND.split(',')[0]}`, `9px ${MONO.split(',')[0]}`]
+  const faces = [`32px ${HAND.split(',')[0]}`, `600 9px ${LABEL.split(',')[0]}`]
   void Promise.all(faces.map((f) => document.fonts.load(f).catch(() => undefined))).then(() => {
     arrived = true
     clearTimeout(late)
@@ -170,8 +170,8 @@ export function drawSlip(o: { note: string; density: number }): SlipArt {
   ctx.fillStyle = SLIP
   ctx.fillRect(0, 0, width, height)
   ctx.fillStyle = '#5F5A51'
-  ctx.font = `9px ${MONO}`
-  ctx.fillText('P . S .', 14, 15)
+  ctx.font = `600 9px ${LABEL}`
+  ctx.fillText('P.S.', 14, 15)
   ctx.font = `${size}px ${HAND}`
   lines.forEach((line, i) => ink(ctx, line, 14, 18 + (i + 0.72) * size))
   return { canvas, width, height }

@@ -1,5 +1,5 @@
 const NOT_A_PHOTO = 'Please choose a photo'
-const UNREADABLE = 'This photo couldn’t be read — try another one.'
+const UNREADABLE = 'This photo could not be read. Try another one.'
 
 /** Pixel size of the photo as displayed (EXIF orientation applied), read without a full decode where possible. */
 async function probeSize(file: File): Promise<{ width: number; height: number } | undefined> {

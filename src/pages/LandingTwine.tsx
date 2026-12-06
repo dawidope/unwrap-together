@@ -1,9 +1,6 @@
 import { useEffect, useRef, type JSX } from 'react'
-import { BOW_FALLBACK, bowSource } from '../ui/bowAnchor'
+import { DRAWN_BOW, bowSource } from '../ui/bowAnchor'
 import { Twine, type TwineHandle } from '../ui/Twine'
-
-/** Where the bow is on the drawn box that stands in when WebGL is missing, as fractions of that drawing. */
-const DRAWN_BOW = { x: 0.5, y: 0.2 } as const
 
 /**
  * The twine of the landing: from the eyelet of the tag to the bow on the gift. It is laid over the
@@ -28,13 +25,12 @@ export function LandingTwine(): JSX.Element {
       const o = root.getBoundingClientRect()
       const e = eyelet.getBoundingClientRect()
       const c = subject.getBoundingClientRect()
-      const bow = canvas ? bowSource?.get() : undefined
+      const bow = canvas ? bowSource.get() : undefined
       if (bow && !bow.visible) return twine.current?.set('')
-      const at = drawn ? DRAWN_BOW : BOW_FALLBACK
       const sx = e.left + e.width / 2 - o.left
       const sy = e.top + e.height / 2 - o.top
-      const ex = c.left - o.left + (bow ? bow.x : c.width * at.x)
-      const ey = c.top - o.top + (bow ? bow.y : c.height * at.y)
+      const ex = c.left - o.left + (bow ? bow.x : c.width * DRAWN_BOW.x)
+      const ey = c.top - o.top + (bow ? bow.y : c.height * DRAWN_BOW.y)
       const dx = ex - sx
       const n = (v: number) => v.toFixed(1)
       // Tag beside the gift: up and over, down onto the bow. Tag under the gift: round its left side.
@@ -49,18 +45,21 @@ export function LandingTwine(): JSX.Element {
     ask()
     const sized = new ResizeObserver(ask)
     sized.observe(root)
+    // The tag is centred beside the gift: when its own height changes, its eyelet moves.
+    const tag = root.querySelector('.ut-land-tag')
+    if (tag) sized.observe(tag)
     // The canvas arrives after the first paint, and the tag settles when its fonts do.
     const grown = new MutationObserver(ask)
     grown.observe(root, { childList: true, subtree: true })
     void document.fonts?.ready.then(ask)
     window.addEventListener('resize', ask)
-    const off = bowSource?.subscribe(ask)
+    const off = bowSource.subscribe(ask)
     return () => {
       cancelAnimationFrame(raf)
       sized.disconnect()
       grown.disconnect()
       window.removeEventListener('resize', ask)
-      off?.()
+      off()
     }
   }, [])
 

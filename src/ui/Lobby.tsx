@@ -53,7 +53,7 @@ export function Lobby(p: {
 
   return (
     <Tag as="section" small className="ut-cue ut-lobby" aria-label="Waiting room">
-      <h2 className="ut-wait">Waiting for <em>{p.partner}</em><span className="ut-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></h2>
+      <h2 className="ut-wait">Waiting for {p.partner}<span className="ut-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></h2>
       {p.role === 'giver' ? (
         <>
           <div className="ut-lobby-send">

@@ -216,7 +216,6 @@ export function GiftLive(p: {
     [line, peeledMore],
   )
 
-  const dark = stage.set === 'evening' || stage.dim > 0.5
   const inFilm = beats.climax && !beats.lit
   const hudPhase = room.phase === 'together' ? 'together' : 'open'
   const gauge = gift.mode === 'box' && opening && room.phase === 'together' && you !== 'spectator' && !room.paused
@@ -234,7 +233,7 @@ export function GiftLive(p: {
     : day(openedOn) ? `Opened on ${day(openedOn)}` : 'Opened together'
 
   return (
-    <main className={`ut ut-gift${dark ? ' ut-on-dark' : ''}${room.paused ? ' ut-paused' : ''}${banner ? ' ut-has-demob' : ''}${inFilm || revealing ? ' ut-still' : ''}`}>
+    <main className={`ut ut-gift${room.paused ? ' ut-paused' : ''}${banner ? ' ut-has-demob' : ''}${inFilm || revealing ? ' ut-still' : ''}`}>
       <Stage set={stage.set} dim={stage.dim} dolly={stage.dolly} cameraTarget={stage.aim} cameraEase={stage.ease}>
         <GiftScene
           gift={gift}

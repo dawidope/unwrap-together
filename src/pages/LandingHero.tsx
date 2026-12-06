@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BoxArt } from '../ui/SetArt'
 
 // The studio and three.js come after the headline has painted.
@@ -17,6 +17,23 @@ function useBeside(): boolean {
     return () => query.removeEventListener('change', sync)
   }, [])
   return beside
+}
+
+/** How many px of the first screen's bottom the tag covers (it is the bottom sheet on a phone), so the scene can keep the gift above it. */
+function useTagReserve(hero: { current: HTMLElement | null }): number {
+  const [reserve, setReserve] = useState(0)
+  useEffect(() => {
+    const screen = hero.current?.parentElement
+    const tag = screen?.querySelector('.ut-land-tag')
+    if (!screen || !tag) return
+    const measure = () => setReserve(Math.max(0, Math.round(screen.getBoundingClientRect().bottom - tag.getBoundingClientRect().top)))
+    measure()
+    const sized = new ResizeObserver(measure)
+    sized.observe(screen)
+    sized.observe(tag)
+    return () => sized.disconnect()
+  }, [hero])
+  return reserve
 }
 
 /** The drawn box, for a browser that cannot give us WebGL. */
@@ -52,12 +69,14 @@ export function LandingHero() {
   // the plain paper colour, which is exactly what the canvas fades to at its border.
   const [live, setLive] = useState(false)
   const beside = useBeside()
+  const hero = useRef<HTMLDivElement>(null)
+  const reserve = useTagReserve(hero)
   return (
-    <div className={live ? 'ut-hero ut-live' : 'ut-hero'} aria-hidden="true">
+    <div ref={hero} className={live ? 'ut-hero ut-live' : 'ut-hero'} aria-hidden="true">
       <div className="ut-hero-drop" />
       <OrStill>
         <Suspense fallback={null}>
-          <div className="ut-hero-stage"><LandingStage layout={beside ? 'beside' : 'above'} onReady={() => setLive(true)} /></div>
+          <div className="ut-hero-stage"><LandingStage layout={beside ? 'beside' : 'above'} reserveBottom={beside ? undefined : reserve} onReady={() => setLive(true)} /></div>
         </Suspense>
       </OrStill>
     </div>

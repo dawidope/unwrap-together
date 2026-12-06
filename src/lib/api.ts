@@ -43,7 +43,7 @@ export async function createGift(f: {
   try {
     return await readJson<CreatedGift>(await fetch('/api/gifts', { method: 'POST', body: form, signal: abort.signal }))
   } catch (e) {
-    if (abort.signal.aborted) throw new ApiError(0, 'The network is slow — please try again.')
+    if (abort.signal.aborted) throw new ApiError(0, 'The network is slow. Try again.')
     throw e
   } finally {
     clearTimeout(timer)
@@ -72,7 +72,7 @@ export async function postReaction(id: string, frames: string[]): Promise<void> 
       signal: abort.signal,
     }))
   } catch (e) {
-    if (abort.signal.aborted) throw new ApiError(0, 'The network is slow — please try again.')
+    if (abort.signal.aborted) throw new ApiError(0, 'The network is slow. Try again.')
     throw e
   } finally {
     clearTimeout(timer)

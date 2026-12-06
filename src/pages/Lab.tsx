@@ -127,7 +127,7 @@ const strip: CSSProperties = {
   gap: '6px 18px',
   alignItems: 'center',
   padding: '10px 14px',
-  font: '12px/1.4 "DM Mono", monospace',
+  font: '12px/1.4 Figtree, sans-serif',
 }
 
 const guide: CSSProperties = {

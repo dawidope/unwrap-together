@@ -37,7 +37,8 @@
 .ut :where(a){color:inherit}
 .ut :where(em){font-style:normal}
 .ut :focus-visible{outline:3px solid var(--cream);outline-offset:3px;border-radius:4px}
-.ut .ut-tag :focus-visible{outline-color:var(--twine-ink)}
+.ut .ut-tag :focus-visible,.ut .ut-demob-card :focus-visible,.ut .ut-demob-chip:focus-visible,.ut .ut-toast :focus-visible{outline-color:var(--twine-ink)}
+.ut .ut-tag-dark :focus-visible{outline-color:var(--brass-lit)}
 .ut-grow{flex:1}
 .ut-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ut-loading{min-height:var(--screen-h);background:var(--paper)}
@@ -62,10 +63,10 @@
   background:var(--fibre),linear-gradient(180deg,var(--manila-lit),var(--manila) 60%,var(--manila-shade));
   clip-path:polygon(var(--cut) 0,calc(100% - var(--cut)) 0,100% calc(var(--cut)*.86),100% 100%,0 100%,0 calc(var(--cut)*.86))}
 .ut-eyelet{position:absolute;left:50%;top:var(--eye-top);width:var(--eye);height:var(--eye);margin-left:calc(var(--eye)/-2);border-radius:50%;z-index:2;pointer-events:none;
-  background:radial-gradient(circle,var(--stage-edge,var(--paper)) 0 21%,var(--brass) 23% 33%,var(--brass-lit) 35% 49%,transparent 51%);
+  background:radial-gradient(circle,var(--hole,var(--paper)) 0 21%,var(--brass) 23% 33%,var(--brass-lit) 35% 49%,transparent 51%);
   box-shadow:inset 0 0 0 1px rgba(30,27,24,.22)}
 /* Small: the cue under the gift, the two links, anything that must stay out of the gift's way. */
-.ut-tag-s{--cut:30px;--tag-top:38px;--tag-x:20px;--tag-b:18px;--eye:22px;--eye-top:8px}
+.ut-tag-s{--cut:26px;--tag-top:31px;--tag-x:20px;--tag-b:14px;--eye:20px;--eye-top:6px}
 /* The key tag you keep: dark card, same eyelet. */
 .ut-tag-dark{color:var(--cream)}
 .ut-tag-dark>.ut-tag-card{background:linear-gradient(180deg,#2A2622,var(--ink))}
@@ -99,6 +100,7 @@
 .ut-textlink{display:inline-flex;align-items:center;min-height:44px;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
 .ut-stack{display:grid;gap:10px}
 .ut-wordmark{font-family:var(--stamp);font-size:19px;line-height:1.2;display:block;text-decoration:none}
+a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
 .ut-sub{font-size:15px;line-height:1.45;margin:8px 0 14px;max-width:30em}
 .ut-tag .ut-sub{color:var(--ink-soft)}
 
@@ -130,7 +132,7 @@
 
 /* ───────── landing ───────── */
 .ut-land{background:var(--paper)}
-.ut-land-screen{position:relative;isolation:isolate;overflow:hidden;min-height:max(var(--screen-h),700px);display:flex;flex-direction:column;justify-content:flex-end;
+.ut-land-screen{position:relative;isolation:isolate;overflow:hidden;min-height:max(var(--screen-h),600px);display:flex;flex-direction:column;justify-content:flex-end;
   padding:calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(14px + var(--safe-b)) calc(14px + var(--safe-l))}
 .ut-hero{position:absolute;inset:0;z-index:0;overflow:hidden;animation:expose .6s ease-out both}
 .ut-hero-drop{position:absolute;inset:0;background:radial-gradient(90% 46% at 50% 37%,#47836A 0%,#2F6350 45%,var(--paper) 100%);transition:opacity .9s ease-out}
@@ -147,11 +149,13 @@
 .ut-land-tag .ut-wordmark{font-size:16px;margin-bottom:8px}
 .ut-h-land{font-size:clamp(34px,9.2vw,40px);line-height:1.04;letter-spacing:-.01em;margin-bottom:10px;text-wrap:balance}
 .ut-lede{font-size:15.5px;line-height:1.42;max-width:27em}
-.ut-land-tag .ut-rule{margin:13px 0}
+.ut-land-tag .ut-rule{margin:11px 0}
+/* A short phone: the tag gives the gift what room it can. */
+@media (max-height:760px) and (orientation:portrait){.ut-land-tag{--tag-top:46px;--tag-b:10px;--eye-top:9px;--eye:26px}.ut-h-land{font-size:32px;margin-bottom:6px}.ut-land-tag .ut-wordmark{margin-bottom:4px}.ut-land-tag .ut-rule{margin:9px 0}.ut-land-row .ut-btn{min-height:56px}}
 .ut-land-row{display:grid;grid-template-columns:1.3fr 1fr;gap:8px}
 .ut-land-row .ut-btn{padding:8px 12px 9px;min-height:60px;font-size:18px}
 .ut-land-row .ut-btn small{font-size:12.5px}
-.ut-land-also{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:2px;font-size:14px;color:var(--ink-soft)}
+.ut-land-also{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:0;font-size:14px;color:var(--ink-soft)}
 .ut-land-also .ut-textlink{font-size:14px;color:var(--ink)}
 .ut .ut-d-only{display:none}
 
@@ -192,7 +196,6 @@
   .ut-land-also{margin-top:6px}
   .ut .ut-d-only{display:inline}
   .ut .ut-land-nav a.ut-d-only{display:inline-flex}
-  .ut .ut-m-only{display:none}
   .ut-how,.ut-server{padding-left:72px;padding-right:72px}
   .ut-how{padding-top:64px}
   .ut-how h2{font-size:42px;margin-bottom:38px}
@@ -222,7 +225,7 @@
 .ut-field>span,.ut-lab{font-size:13.5px;font-weight:600;line-height:1.3;color:var(--ink-soft)}
 .ut-field input{font-family:var(--hand);font-size:31px;line-height:1;color:var(--hand-ink);background:none;border:0;border-radius:0;outline:0;
   padding:0;margin:0;width:100%;min-width:0;height:34px;caret-color:var(--twine)}
-.ut-field input::placeholder,.ut-msg textarea::placeholder{color:rgba(30,27,24,.36);opacity:1}
+.ut-field input::placeholder,.ut-msg textarea::placeholder{color:rgba(30,27,24,.52);opacity:1}
 .ut-two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .ut-photo-row{display:grid;grid-template-columns:128px 1fr;gap:18px;align-items:end;margin-bottom:14px}
 .ut-mini-pola{display:block;background:#fff;padding:7px 7px 22px;box-shadow:0 1px 0 rgba(28,26,23,.1),0 14px 20px -12px rgba(28,26,23,.6);transform:rotate(-2.2deg);cursor:pointer}
@@ -265,6 +268,7 @@
 .ut-share .ut-tag p{font-size:13.5px;line-height:1.4;color:var(--ink-soft)}
 .ut-row{display:flex;gap:8px;margin-top:12px}
 .ut-row .ut-btn-s{flex:1}
+.ut-share .ut-tag-s{--tag-top:40px;--tag-b:18px;--eye:22px;--eye-top:9px}
 .ut-keytag{margin-top:14px}
 .ut-share .ut-keytag p{color:#D5CDBF}
 .ut-keytag .ut-url{color:var(--brass-lit)}
@@ -275,8 +279,8 @@
 
 /* ───────── camera: the consent strip, the reaction clip ───────── */
 .ut-chip img.ut-mirror{transform:scaleX(-1)}
-.ut-cam{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:inherit;cursor:pointer;font-size:13.5px;font-weight:500;white-space:nowrap}
-p.ut-cam{cursor:default}
+.ut-cam{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:inherit;font-size:13.5px;font-weight:500;white-space:nowrap}
+button.ut-cam{cursor:pointer}
 .ut-cam-dot{width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor}
 .ut-cam-dot.ut-on{background:var(--twine);border-color:var(--cream)}
 .ut-cam-state{font-weight:700}
@@ -349,8 +353,8 @@ p.ut-cam{cursor:default}
 .ut-hear::after{content:"";position:absolute;inset:-7px -4px}
 /* Without faces the call's word hangs from the line, between the two names (out of the flow: the band stays as it was). */
 .ut-line:not(.ut-keep){position:relative}
-.ut-solo-note{position:absolute;left:50%;top:54px;transform:translateX(-50%);z-index:1;max-width:100%}
-.ut-solo-note .ut-call-note{padding:4px 10px;border-radius:3px;background:var(--manila);color:var(--ink);white-space:nowrap;text-shadow:none;font-weight:600}
+.ut-solo-note{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:1;width:max-content;max-width:100%}
+.ut-solo-note .ut-call-note{padding:4px 10px;border-radius:3px;background:var(--manila);color:var(--ink);text-shadow:none;font-weight:600}
 /* In the climax the bar above the faces fades, so they rise into the letterbox's top bar. */
 .ut-line.ut-keep{transition:opacity .15s linear,transform .42s cubic-bezier(.2,.8,.2,1)}
 .ut-gift-top.ut-off .ut-line.ut-keep{transform:translateY(-44px)}
@@ -358,7 +362,7 @@ p.ut-cam{cursor:default}
 .ut-gift:has(.ut-faces) .ut-ropeline{top:calc(172px + var(--safe-t))}
 
 /* ───────── the gift page: one Stage, the tag under it ───────── */
-.ut-gift{position:fixed;inset:0;overflow:hidden;background:var(--stage-edge,var(--paper));
+.ut-gift{--hole:var(--stage-edge,var(--paper));position:fixed;inset:0;overflow:hidden;background:var(--stage-edge,var(--paper));
   user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
 /* The print keeps to the corners of the sheet, well away from the gift. */
 .ut-gift>.ut-print{z-index:1;opacity:.42;-webkit-mask-image:radial-gradient(78% 62% at 50% 46%,transparent 74%,#000 100%);mask-image:radial-gradient(78% 62% at 50% 46%,transparent 74%,#000 100%)}
@@ -387,11 +391,11 @@ p.ut-cam{cursor:default}
 .ut-wait{font-size:clamp(25px,7.4vw,30px);line-height:1.06;overflow-wrap:anywhere}
 .ut-dots i{font-style:normal;animation:dot 1.6s infinite}.ut-dots i:nth-child(2){animation-delay:.25s}.ut-dots i:nth-child(3){animation-delay:.5s}
 .ut-lobby .ut-sub{margin:6px 0 8px}
-.ut-lobby-send{display:grid;grid-template-columns:92px 1fr;gap:12px;align-items:stretch;margin-top:10px}
-.ut-qrcode{display:block;width:92px;height:92px;border-radius:4px}
-.ut-lobby-send .ut-stack{gap:8px;align-content:stretch}
+.ut-lobby-send{display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:stretch;margin-top:8px}
+.ut-qrcode{display:block;width:84px;height:84px;border-radius:4px}
+.ut-lobby-send .ut-stack{gap:6px;align-content:stretch}
 .ut-lobby-send .ut-btn{min-height:44px;padding:0 14px;font-size:17px}
-.ut-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;margin-top:8px;min-height:20px;font-size:13px;font-weight:500;color:var(--ink-soft)}
+.ut-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;margin-top:6px;min-height:18px;line-height:1.3;font-size:13px;font-weight:500;color:var(--ink-soft)}
 .ut-foot span{min-width:0}
 .ut-lobby .ut-wait{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:.08em}
 
@@ -403,7 +407,7 @@ p.ut-cam{cursor:default}
 .ut-hud-title.ut-hud-wait{font-size:25px;line-height:1.12}
 .ut-gauge-cap{display:flex;justify-content:space-between;gap:12px;color:var(--ink-soft);font-size:13.5px;line-height:1.3;margin-top:6px}
 .ut-gauge-cap b{color:var(--ink);font-weight:700}
-.ut-hud .ut-sub{margin:8px 0 0;font-size:14px}
+.ut-hud .ut-sub{margin:4px 0 0;font-size:13.5px;line-height:1.35}
 /* Hits are stamped on the tag: a seven-point star for every tenth of the way. */
 .ut-stars{display:flex;gap:3px;margin:8px 0 0;height:26px}
 .ut-star{width:26px;height:26px;flex:0 1 26px;min-width:0}
@@ -419,8 +423,8 @@ p.ut-cam{cursor:default}
 .ut-ropeline.ut-big{right:calc(14px + var(--safe-r));width:64px}
 .ut-ropeline.ut-big .ut-hand{width:64px;height:64px;margin:-32px 0 0 -32px;box-shadow:0 0 0 3px var(--brass-lit),0 0 0 5.5px var(--brass),0 10px 20px rgba(4,20,14,.7)}
 .ut-ropeline small{position:absolute;right:0;top:calc(100% + 8px);white-space:nowrap;font-size:12.5px;font-weight:600;text-shadow:var(--halo)}
-.ut-ropeline .ut-ar{position:absolute;left:50%;transform:translateX(-50%);font-size:12px;line-height:1;text-shadow:var(--halo)}
-.ut-ropeline .ut-ar.ut-up{top:-18px}.ut-ropeline .ut-ar.ut-down{bottom:-18px}
+.ut-ropeline .ut-ar{position:absolute;left:50%;width:14px;height:9px;margin-left:-7px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px rgba(6,22,16,.8))}
+.ut-ropeline .ut-ar.ut-up{top:-16px}.ut-ropeline .ut-ar.ut-down{bottom:-16px}
 .ut-ropeline.ut-big small{top:calc(100% + 22px)}
 
 /* letterbox: under the captions (which are all faded out by then), so a call's faces stay over the bars */
@@ -515,13 +519,13 @@ p.ut-cam{cursor:default}
 
 /* ───────── lost pages ───────── */
 .ut-lost{justify-content:center}
-.ut-lost .ut-wordmark{margin-bottom:14px}
+.ut-lost .ut-wordmark{margin-bottom:4px}
 .ut-lost .ut-h-step{font-size:30px;margin:0 0 10px}
 .ut-lost .ut-btn{margin-top:6px}
 
 /* ───────── the demo on the gift page: banner, toast, first-timer hints ───────── */
 /* One row above the tag: the hint on the left, the demo chip on the right. */
-.ut-assist{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;margin-bottom:10px;position:relative}
+.ut-assist{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;margin-bottom:6px;position:relative}
 .ut-hint{display:flex;align-items:center;gap:8px;min-width:0;font-size:13.5px;font-weight:600;line-height:1.3;text-shadow:var(--halo);animation:exposeType .5s ease-out both}
 .ut-hint-g{flex:none;width:36px;height:16px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(6,22,16,.8))}
 .ut-hint-dot{transform-box:view-box}
@@ -549,7 +553,7 @@ p.ut-cam{cursor:default}
 .ut-demob-who b{font-family:var(--stamp);font-weight:400;font-size:18px;line-height:1.2}
 .ut-demob-text p{font-size:14px;line-height:1.4;color:var(--ink-soft)}
 .ut-demob .ut-qrcode{width:116px;height:116px}
-.ut .ut-demob-close{position:absolute;left:16px;bottom:4px;min-height:40px;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.ut .ut-demob-close{position:absolute;left:16px;bottom:2px;min-height:44px;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
 
 .ut-toast{position:absolute;left:50%;top:calc(126px + var(--safe-t));transform:translateX(-50%);z-index:6;margin:0;pointer-events:none;white-space:nowrap;
   font-size:14px;font-weight:700;line-height:1;padding:9px 14px;border-radius:4px;background:var(--manila);color:var(--ink);
@@ -572,9 +576,7 @@ p.ut-cam{cursor:default}
 }
 
 /* ───────── motion ───────── */
-.ut-sway{transform-box:view-box;transform-origin:195px 0;animation:sway 3.4s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}
-@keyframes sway{0%,100%{transform:rotate(-3.2deg)}50%{transform:rotate(3.6deg)}}
 @keyframes expose{from{opacity:0;filter:brightness(.82)}to{opacity:1;filter:none}}
 @keyframes exposeType{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.ut *,.ut *::before,.ut *::after,.ut{animation:none!important;transition:none!important}}

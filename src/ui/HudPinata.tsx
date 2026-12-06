@@ -76,7 +76,7 @@ export function HudPinata(p: {
   return (
     <>
       <div className={giver ? 'ut-ropeline ut-big' : 'ut-ropeline'} aria-hidden="true">
-        {giver && <span className="ut-ar ut-up">▲</span>}
+        {giver && <svg className="ut-ar ut-up" viewBox="0 0 14 9"><path d="M2 7.500 7 2l5 5.500" /></svg>}
         <span className="ut-hand" ref={hand}>
           {giver ? (
             <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M5 8h12M5 11h12M5 14h12" /></svg>
@@ -84,7 +84,7 @@ export function HudPinata(p: {
             (p.from.trim()[0] ?? '?').toUpperCase()
           )}
         </span>
-        {giver && <span className="ut-ar ut-down">▼</span>}
+        {giver && <svg className="ut-ar ut-down" viewBox="0 0 14 9"><path d="M2 1.500 7 7l5-5.500" /></svg>}
         <small>{giver ? 'Drag the rope' : `${possessive(p.from)} rope`}</small>
       </div>
 

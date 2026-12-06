@@ -43,8 +43,8 @@ export default function Landing() {
           <span className="ut-wordmark">Unwrap Together</span>
           <h1 className="ut-h-land">Some gifts take two to open.</h1>
           <p className="ut-lede">
-            Send a photo and a few words by link. Then open it together, live, from two different cities
-            <span className="ut-d-only">: you both pull the ribbon, or one of you holds the rope while the other swings</span>.
+            Send a photo and a few words by link. Then open it together, live
+            <span className="ut-d-only">, from two different cities: you both pull the ribbon, or one of you holds the rope while the other swings</span>.
           </p>
           <hr className="ut-rule" />
           <div className="ut-land-row">
@@ -77,7 +77,7 @@ export default function Landing() {
           <div className="ut-facts">
             <div><h3>One room per gift</h3><p>A live WebSocket room holds both of you, the phase and every tear, so you see the same paper.</p></div>
             <div><h3>The server makes the calls</h3><p>It seats the two of you, releases the ribbon, rules on every piñata hit and seeds the burst so both screens match.</p></div>
-            <div><h3>It connects your faces</h3><p>The room passes the handshake for live video and voice, which then run device to device. Nothing is stored.</p></div>
+            <div><h3>It connects your faces</h3><p>The room passes the handshake for live video and voice, which then run device to device. If your networks block a direct call, the room relays a few frames a second instead. Nothing is stored.</p></div>
           </div>
           <div className="ut-qr">
             <DemoQr />

@@ -42,7 +42,7 @@ try {
   await send('Page.navigate', { url })
   await sleep(12000)
   const css = `
-    .ut-land-copy .ut-stack, .ut-land-copy .ut-foot, .ut-rail, .ut-wordmark nav, .ut-plate2 { display: none !important; }
+    .ut-land-row, .ut-land-also, .ut-land-nav, .ut-land-tag .ut-rule { display: none !important; }
   `
   const r = await send('Runtime.evaluate', {
     expression: `(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return [innerWidth, innerHeight, document.fonts.status].join(' ') })()`,

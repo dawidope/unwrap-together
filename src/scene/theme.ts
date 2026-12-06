@@ -162,7 +162,7 @@ export function studioAlbedo(hex: string, exposure: number, gloss = 0): Color {
 
 /**
  * The bands of `sceneTheme.reserved` on a canvas `height` px tall. On a short phone the page's
- * header and cue tag are more compact (see theme.css, max-height 700 px), so the bands give way in
+ * header and cue tag are more compact (see theme.css, max-height 725 px), so the bands give way in
  * step and the subject keeps a band of its own.
  */
 export function reservedFor(height: number): { top: number; bottom: number } {

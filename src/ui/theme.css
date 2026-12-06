@@ -508,7 +508,7 @@ button.ut-cam{cursor:pointer}
   .ut-gift:has(.ut-faces) .ut-ropeline{top:max(22%,350px)}
 }
 /* A short phone held upright: the cue says less, so the gift keeps its band (see `reservedFor`). */
-@media (max-height:700px) and (orientation:portrait){
+@media (max-height:725px) and (orientation:portrait){
   .ut-hud-title{font-size:32px}
   .ut-hud-title.ut-hud-wait{font-size:22px}
   .ut-hud .ut-sub{display:none}
@@ -522,7 +522,7 @@ button.ut-cam{cursor:pointer}
 }
 /* A phone on its side: the cue is a narrow tag in the bottom left corner, clear of the host's pill
    in the bottom right, and the header is one row. */
-@media (orientation:landscape) and (max-width:899.98px){
+@media (orientation:landscape) and (max-width:899.98px) and (max-height:500px){
   .ut-gift-ui{padding:2px calc(14px + var(--safe-r)) 0 calc(14px + var(--safe-l))}
   .ut-gift-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px) auto;align-items:center;gap:12px}
   .ut-cam .ut-wide,.ut-stars+.ut-gauge-cap span:first-child{display:none}

@@ -1,7 +1,8 @@
 import type { ClientMsg, ServerMsg } from '../shared/protocol.ts'
 import { FRAME_ROLE_BYTE } from '../shared/protocol.ts'
-import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC } from '../shared/rules.ts'
+import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
 import { GIFT_ID_RE, sha256Hex } from '../shared/ids.ts'
+import { cleanRtcSignal } from '../shared/rtc.ts'
 import { BOT_CLIENT_ID, Room, type Outgoing } from './room.ts'
 import { ElfBot } from './elf.ts'
 import type { Store } from './store.ts'
@@ -32,6 +33,7 @@ interface Client {
   socket: SocketLike
   clientId: string | null
   frameTimes: number[]
+  rtcTimes: number[]
 }
 
 interface Entry {
@@ -74,7 +76,7 @@ export class Rooms {
   attach(giftId: string | null, socket: SocketLike): Promise<void> {
     this.sockets.add(socket)
     return new Promise<void>((resolve) => {
-      const client: Client = { socket, clientId: null, frameTimes: [] }
+      const client: Client = { socket, clientId: null, frameTimes: [], rtcTimes: [] }
       let entry: Entry | null = null
       let closed = false
       let queue: Promise<void> = Promise.resolve()
@@ -137,6 +139,10 @@ export class Rooms {
           return
         }
         if (!entry || msg.t === 'hello') return
+        if (msg.t === 'rtc') {
+          this.relayRtc(entry, client, data.length, msg.data)
+          return
+        }
         this.route(entry, client, entry.room.handle(client.clientId, msg))
         this.afterActivity(entry)
       }
@@ -193,6 +199,7 @@ export class Rooms {
     // Who sits where before: a newcomer may take somebody's seat (the newest connection wins it).
     const before = new Map<Client, string>()
     for (const c of entry.clients) if (c.clientId !== null) before.set(c, entry.room.roleOf(c.clientId))
+    const holders = { giver: entry.room.holder('giver'), recipient: entry.room.holder('recipient') }
     entry.clients.add(client)
     const { out } = entry.room.join(client.clientId!, giverKeyValid)
     this.route(entry, client, out)
@@ -200,6 +207,13 @@ export class Rooms {
     // Whoever lost (or changed) a seat is told, with a fresh welcome: otherwise it would go on acting a part the room no longer gives it.
     for (const [c, role] of before) {
       if (entry.clients.has(c) && entry.room.roleOf(c.clientId!) !== role) sendJson(c.socket, entry.room.welcome(c.clientId!))
+    }
+    // A seat that changed hands (the same person on another device, say): the other seat's call was
+    // with the old holder, so it hangs up now rather than waiting for the call to notice.
+    for (const role of ['giver', 'recipient'] as const) {
+      const was = holders[role]
+      if (was === null || was === entry.room.holder(role)) continue
+      this.sendToSeat(entry, role === 'giver' ? 'recipient' : 'giver', { t: 'rtc', data: { kind: 'bye' } })
     }
     this.afterActivity(entry)
   }
@@ -271,6 +285,34 @@ export class Rooms {
     out.set(bytes, 1)
     for (const c of entry.clients) {
       if (c !== client && c.clientId !== null && entry.room.roleOf(c.clientId) === other) {
+        try { c.socket.send(out) } catch { /* socket gone */ }
+      }
+    }
+  }
+
+  /**
+   * WebRTC signalling: from one seat holder to the other, and to nobody else (not spectators, not the
+   * elf, which has no socket). Size-capped, rate-limited per sender, rebuilt from known fields, never kept.
+   * The call it sets up runs device to device; no picture or sound ever comes through here.
+   */
+  private relayRtc(entry: Entry, client: Client, chars: number, data: unknown): void {
+    const role = entry.room.roleOf(client.clientId!)
+    if (role === 'spectator' || chars > MAX_RTC_CHARS) return
+    const now = this.deps.now()
+    client.rtcTimes = client.rtcTimes.filter((t) => now - t < 1000)
+    if (client.rtcTimes.length >= MAX_RTC_PER_SEC) return
+    client.rtcTimes.push(now)
+    const signal = cleanRtcSignal(data)
+    if (!signal) return
+    const other = role === 'giver' ? 'recipient' : 'giver'
+    this.sendToSeat(entry, other, { t: 'rtc', data: signal }, client.clientId)
+  }
+
+  /** To every socket of whoever holds `seat` (never the elf, which has none), except `not`. */
+  private sendToSeat(entry: Entry, seat: 'giver' | 'recipient', msg: ServerMsg, not: string | null = null): void {
+    const out = JSON.stringify(msg)
+    for (const c of entry.clients) {
+      if (c.clientId !== null && c.clientId !== not && entry.room.roleOf(c.clientId) === seat) {
         try { c.socket.send(out) } catch { /* socket gone */ }
       }
     }

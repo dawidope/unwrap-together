@@ -18,6 +18,22 @@ export interface RoomState {
   bot: boolean                                     // demo elf holds the giver seat
 }
 
+/**
+ * WebRTC signalling between the two seats. The room only passes these on, from one seat holder to
+ * the other; the call itself (video and voice) goes straight between the two devices, never via the server.
+ */
+export type RtcSignal =
+  | { kind: 'offer' | 'answer'; sdp: string }
+  | { kind: 'ice'; candidate: RtcCandidate }
+  | { kind: 'bye' }
+
+export interface RtcCandidate {
+  candidate: string
+  sdpMid?: string
+  sdpMLineIndex?: number
+  usernameFragment?: string
+}
+
 export type ClientMsg =
   | { t: 'hello'; clientId: string; giverKey?: string }
   | { t: 'pull'; amount: number }                  // box, both roles
@@ -26,6 +42,7 @@ export type ClientMsg =
   | { t: 'swing'; hit: boolean; power: number }    // pinata, recipient only, 0..1
   | { t: 'react'; emoji: string }
   | { t: 'revealed' }                              // client finished reveal animation
+  | { t: 'rtc'; data: RtcSignal }                  // WebRTC signalling, relayed to the other seat only
 
 export type ServerMsg =
   | { t: 'welcome'; you: Role; state: RoomState; gift: GiftPublic }
@@ -37,6 +54,7 @@ export type ServerMsg =
   | { t: 'miss' }
   | { t: 'burst'; seed: number }
   | { t: 'react'; role: Role; emoji: string }
+  | { t: 'rtc'; data: RtcSignal }                  // from the other seat
   | { t: 'error'; code: 'not_found' | 'bad_message' }
 
 // Binary WS frames: client→server = raw JPEG bytes; server→client = [roleByte, ...jpeg], roleByte 0=giver 1=recipient.

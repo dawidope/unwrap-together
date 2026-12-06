@@ -4,6 +4,7 @@ import { MemoryStore } from './store.ts'
 import { sha256Hex } from '../shared/ids.ts'
 import type { GiftRecord } from './gift.ts'
 import type { ServerMsg } from '../shared/protocol.ts'
+import { MAX_FRAMES_PER_SEC, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
 
 class FakeSocket implements SocketLike {
   sent: (string | Uint8Array)[] = []
@@ -111,9 +112,107 @@ describe('Rooms', () => {
     await flush()
     expect(rec.frames()).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1000)
-    for (let i = 0; i < 10; i++) giver.emit(new Uint8Array([1]))
+    for (let i = 0; i < 20; i++) giver.emit(new Uint8Array([1]))
     await flush()
-    expect(rec.frames()).toHaveLength(1 + 6)
+    expect(rec.frames()).toHaveLength(1 + MAX_FRAMES_PER_SEC)
+  })
+
+  it('relays rtc only between the two seats', async () => {
+    const g = await makeGift()
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    const spec = await join(g.id, 's')
+    expect(spec.msgs()[0]).toMatchObject({ you: 'spectator' })
+    const rtc = (s: FakeSocket) => s.msgs().filter((m) => m.t === 'rtc')
+
+    giver.emitJson({ t: 'rtc', data: { kind: 'offer', sdp: 'v=0 offer', extra: 'dropped' } })
+    await flush()
+    expect(rtc(rec)).toEqual([{ t: 'rtc', data: { kind: 'offer', sdp: 'v=0 offer' } }])
+    expect(rtc(giver)).toHaveLength(0)
+    expect(rtc(spec)).toHaveLength(0)
+
+    rec.emitJson({ t: 'rtc', data: { kind: 'answer', sdp: 'v=0 answer' } })
+    rec.emitJson({ t: 'rtc', data: { kind: 'ice', candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0', sdpMLineIndex: 0, junk: 1 } } })
+    rec.emitJson({ t: 'rtc', data: { kind: 'bye' } })
+    await flush()
+    expect(rtc(giver)).toEqual([
+      { t: 'rtc', data: { kind: 'answer', sdp: 'v=0 answer' } },
+      { t: 'rtc', data: { kind: 'ice', candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0', sdpMLineIndex: 0 } } },
+      { t: 'rtc', data: { kind: 'bye' } },
+    ])
+    expect(rtc(spec)).toHaveLength(0)
+
+    // A spectator cannot call either seat; nonsense is not passed on.
+    spec.emitJson({ t: 'rtc', data: { kind: 'offer', sdp: 'v=0 spectator' } })
+    giver.emitJson({ t: 'rtc', data: { kind: 'shout', sdp: 'x' } })
+    giver.emitJson({ t: 'rtc', data: { kind: 'ice', candidate: { candidate: 'c' } } })
+    giver.emitJson({ t: 'rtc' })
+    await flush()
+    expect(rtc(rec)).toHaveLength(1)
+    expect(rtc(giver)).toHaveLength(3)
+    // Nothing of it is game state, and nothing of it is kept.
+    expect(rec.msgs().filter((m) => m.t === 'error')).toHaveLength(0)
+    expect(await store.getSnapshot(g.id)).not.toHaveProperty('rtc')
+  })
+
+  it('never relays rtc to or from the elf', async () => {
+    const g = await makeGift({ mode: 'pinata', demo: true })
+    const rec = await join(g.id, 'r')
+    expect(rec.msgs()[0]).toMatchObject({ state: { bot: true } })
+    const spec = await join(g.id, 's')
+    rec.emitJson({ t: 'rtc', data: { kind: 'offer', sdp: 'v=0' } })
+    await flush()
+    expect(spec.msgs().filter((m) => m.t === 'rtc')).toHaveLength(0)
+    expect(rec.msgs().filter((m) => m.t === 'rtc')).toHaveLength(0)
+  })
+
+  it('tells the other seat to hang up when a seat changes hands', async () => {
+    const g = await makeGift()
+    const g1 = await join(g.id, 'g1', KEY)
+    const rec = await join(g.id, 'r')
+    const bye = (s: FakeSocket) => s.msgs().filter((m) => m.t === 'rtc' && m.data.kind === 'bye')
+    // The first holder of a seat is no change of hands.
+    expect(bye(g1)).toHaveLength(0)
+    expect(bye(rec)).toHaveLength(0)
+    // The same giver on another device: the recipient's call with the old one is over.
+    const g2 = await join(g.id, 'g2', KEY)
+    await flush()
+    expect(bye(rec)).toHaveLength(1)
+    expect(bye(g1)).toHaveLength(0)
+    expect(bye(g2)).toHaveLength(0)
+    // The recipient coming back on the same client (a reconnect) is not a new person.
+    const rec2 = await join(g.id, 'r')
+    await flush()
+    expect(bye(g2)).toHaveLength(0)
+    expect(bye(rec2)).toHaveLength(0)
+  })
+
+  it('drops oversized rtc', async () => {
+    const g = await makeGift()
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    const rtc = () => rec.msgs().filter((m) => m.t === 'rtc')
+    giver.emitJson({ t: 'rtc', data: { kind: 'offer', sdp: 'x'.repeat(MAX_RTC_CHARS) } })
+    giver.emitJson({ t: 'rtc', data: { kind: 'ice', candidate: { candidate: 'c'.repeat(4000), sdpMid: '0' } } })
+    await flush()
+    expect(rtc()).toHaveLength(0)
+    giver.emitJson({ t: 'rtc', data: { kind: 'offer', sdp: 'x'.repeat(MAX_RTC_CHARS - 100) } })
+    await flush()
+    expect(rtc()).toHaveLength(1)
+  })
+
+  it('rate-limits rtc per sender', async () => {
+    const g = await makeGift()
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    const rtc = () => rec.msgs().filter((m) => m.t === 'rtc')
+    for (let i = 0; i < MAX_RTC_PER_SEC + 20; i++) giver.emitJson({ t: 'rtc', data: { kind: 'ice', candidate: { candidate: `c${i}`, sdpMid: '0' } } })
+    await flush()
+    expect(rtc()).toHaveLength(MAX_RTC_PER_SEC)
+    await vi.advanceTimersByTimeAsync(1000)
+    giver.emitJson({ t: 'rtc', data: { kind: 'bye' } })
+    await flush()
+    expect(rtc()).toHaveLength(MAX_RTC_PER_SEC + 1)
   })
 
   it('persists snapshot on phase change', async () => {

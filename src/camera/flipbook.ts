@@ -1,49 +1,44 @@
 import { MAX_FRAMES_PER_SEC } from '../../shared/rules'
 import type { RoomConnection } from '../net/socket'
+import { FALLBACK_FPS, nextQuality } from './rtcLogic'
 
 /** Kept under the server's MAX_FRAME_BYTES with room to spare; a frame that cannot fit is skipped. */
 const MAX_SEND_BYTES = 60_000
-const QUALITY = 0.6
-const QUALITY_RETRY = 0.45
+const START_QUALITY = 0.6
+/** More than this still waiting in the socket: the line is not keeping up, so skip a frame and send smaller ones. */
+const CONGESTED_BYTES = 48_000
 
 const toJpeg = (canvas: HTMLCanvasElement, quality: number) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
 
+export type FlipbookLine = Pick<RoomConnection, 'sendFrame'> & { buffered?(): number }
+
 /**
- * Turns the front camera on and relays it to the room as a stepped flipbook: one small JPEG every 1000/fps ms.
- * Resolves to null when there is no camera or permission is refused. Sent frames are never mirrored;
- * `onFrame` receives exactly what was sent, for the local chip (mirror that one in CSS).
+ * Relays a playing camera `video` to the room as a flipbook: one small JPEG every 1000/fps ms, its
+ * quality stepped to keep each frame near a size the line can carry. Frames are never mirrored;
+ * `onFrame` gets exactly what was sent. The camera itself belongs to the caller and is left running.
  */
-export async function startFlipbook(
-  conn: Pick<RoomConnection, 'sendFrame'>,
+export function sendFlipbook(
+  video: HTMLVideoElement,
+  conn: FlipbookLine,
   o: { width?: number; fps?: number; onFrame?: (jpeg: Blob) => void } = {},
-): Promise<{ stop(): void; video: HTMLVideoElement } | null> {
+): { stop(): void } {
   const width = o.width ?? 320
-  const fps = Math.min(o.fps ?? 4, MAX_FRAMES_PER_SEC)
-
-  let stream: MediaStream
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    })
-  } catch {
-    return null
-  }
-
-  const video = document.createElement('video')
-  video.muted = true
-  video.playsInline = true
-  video.srcObject = stream
-  void video.play().catch(() => { /* frames start once the page lets it play */ })
-
+  // The room drops a sender's frames past MAX_FRAMES_PER_SEC a second; timers jitter, so stay a frame under it.
+  const fps = Math.max(1, Math.min(o.fps ?? FALLBACK_FPS, MAX_FRAMES_PER_SEC - 1))
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
+  let quality = START_QUALITY
   let busy = false
   let stopped = false
 
   async function tick() {
     if (busy || stopped || !ctx || !video.videoWidth || video.readyState < 2) return
+    const congested = (conn.buffered?.() ?? 0) > CONGESTED_BYTES
+    if (congested) {
+      quality = nextQuality(quality, 0, { congested })
+      return
+    }
     busy = true
     try {
       const height = Math.round((width * video.videoHeight) / video.videoWidth)
@@ -52,12 +47,11 @@ export async function startFlipbook(
         canvas.height = height
       }
       ctx.drawImage(video, 0, 0, width, height)
-      let blob = await toJpeg(canvas, QUALITY)
-      if (blob && blob.size > MAX_SEND_BYTES) blob = await toJpeg(canvas, QUALITY_RETRY)
-      if (!blob || blob.size > MAX_SEND_BYTES) return
-      const bytes = await blob.arrayBuffer()
-      if (stopped) return
-      conn.sendFrame(bytes)
+      const blob = await toJpeg(canvas, quality)
+      if (!blob) return
+      quality = nextQuality(quality, blob.size)
+      if (blob.size > MAX_SEND_BYTES || stopped) return
+      conn.sendFrame(await blob.arrayBuffer())
       o.onFrame?.(blob)
     } finally {
       busy = false
@@ -65,14 +59,10 @@ export async function startFlipbook(
   }
 
   const timer = setInterval(() => void tick(), 1000 / fps)
-
   return {
-    video,
     stop() {
       stopped = true
       clearInterval(timer)
-      for (const track of stream.getTracks()) track.stop()
-      video.srcObject = null
     },
   }
 }

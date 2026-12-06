@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "netlify dev",
+    "dev:lan": "node scripts/dev-lan.mjs",
     "build": "tsc -b && vite build",
     "test": "vitest run"
   },
@@ -29,6 +30,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "typescript": "^5.9.3",
     "vitest": "5.1.2"
   },

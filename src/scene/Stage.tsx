@@ -10,7 +10,6 @@ import {
   useState,
   type JSX,
   type ReactNode,
-  type RefObject,
 } from 'react'
 import {
   AdditiveBlending,
@@ -23,9 +22,11 @@ import {
 } from 'three'
 import { Cyclorama, EDGE_VAR, edgeColor } from './Cyclorama'
 import { DevelopEffect } from './DevelopEffect'
+import { Festive, festiveOff } from './festive/Festive'
 import { GroundShadow, NO_SHADOW_LAYER } from './GroundShadow'
 import { getQualityTier, tierSettings, type Tier } from './quality'
 import { sceneTheme, type SetId } from './theme'
+import { useEased } from './useEased'
 
 export { FLOOR_Y, NO_SHADOW_LAYER } from './GroundShadow'
 
@@ -55,6 +56,11 @@ const SHADOW_FROM: Vec3 = [-3.7, 5, -3]
  *   approached over that many seconds, inside the frame loop.
  * - `dolly` scales the camera distance (1 = the default framing, 0.82 = a slow
  *   push-in). It is eased, and the framing is recomputed on every resize.
+ * - `festive` is Christmas in the studio (see `festive/Festive.tsx`): fairy lights out of focus on
+ *   the backdrop, snow in the key light, fir and baubles on the floor, bells and sparkles. It is
+ *   on unless told otherwise; `'hero'` is the lighter dressing of the landing page, and
+ *   `?festive=0` in the address takes it off every stage. It follows `dim` by itself: lights
+ *   down is the opening, lights back up is the reveal.
  * - The canvas fills its parent. The colour at its border is published as the
  *   CSS custom property `--stage-edge`; use it as the page background.
  *
@@ -79,10 +85,12 @@ export function Stage(p: {
   dolly?: number
   /** Seconds a change of `cameraTarget` takes. 0 (the default) cuts to it. */
   cameraEase?: number
+  festive?: boolean | 'hero'
 }): JSX.Element {
   const tier = useMemo(getQualityTier, [])
   const quality = tierSettings[tier]
   const target = p.cameraTarget ?? DEFAULT_TARGET
+  const festive = useMemo(festiveOff, []) ? false : (p.festive ?? true)
 
   const develop = useMemo(
     () =>
@@ -131,6 +139,17 @@ export function Stage(p: {
     >
       <CameraRig target={target} dolly={p.dolly ?? 1} ease={p.cameraEase ?? 0} />
       <Studio set={p.set} dim={p.dim} tier={tier} develop={develop} restored={restored} />
+      {festive && (
+        <Festive
+          hero={festive === 'hero'}
+          set={p.set}
+          dim={p.dim}
+          target={target}
+          tier={tier}
+          develop={develop}
+          beamFrom={KEY_POSITION}
+        />
+      )}
       {p.children}
       <Develop tier={tier} target={target} develop={develop} />
     </Canvas>
@@ -165,24 +184,6 @@ function lightAddsNoCover(gl: WebGLRenderer) {
       )
     }
   }
-}
-
-/**
- * Follows a value smoothly, settling in about `seconds`. A new target bends
- * the motion from wherever it is; it never starts over.
- */
-function useEased(target: number, seconds: number): RefObject<number> {
-  const value = useRef(target)
-  const goal = useRef(target)
-  goal.current = target
-
-  useFrame((_, delta) => {
-    if (value.current === goal.current) return
-    const next = MathUtils.damp(value.current, goal.current, 4.6 / seconds, Math.min(delta, 0.1))
-    value.current = Math.abs(goal.current - next) < 0.002 ? goal.current : next
-  }, -1)
-
-  return value
 }
 
 function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect; restored: number }) {

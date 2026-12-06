@@ -17,6 +17,17 @@ Then open **http://localhost:5173** (Vite), not 8890. On Windows `netlify dev` s
 
 Port 8888 (the default) is taken by Docker/WSL on the dev machine, hence `--port 8890`. `netlify.toml` has a `[dev]` block that starts Vite on 5173.
 
+### Test on your phone (camera + mic)
+
+WebRTC needs a secure context, so plain `http://192.168.x.x` cannot use the camera or microphone. Run the backend and the HTTPS LAN server:
+
+```
+netlify dev --port 8890
+npm run dev:lan               # Vite over HTTPS (self-signed) on 0.0.0.0:5190
+```
+
+Open `https://<your LAN IP>:5190` on the phone (same Wi-Fi) and accept the certificate warning once (Advanced, then Proceed). `/api` and `/ws` are proxied to the backend as on 5173.
+
 ## Test
 
 ```

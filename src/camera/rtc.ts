@@ -1,4 +1,5 @@
 import type { RtcCandidate, RtcSignal } from '../../shared/protocol'
+import { debugPeer } from './debug'
 import {
   CONNECT_TIMEOUT_MS, DISCONNECT_GRACE_MS, IDLE_RETRY_POLITE_MS, PARTNER_GRACE_MS, POLITE_DELAY_MS, RETRY_AFTER_MS, UNANSWERED_MS, iceConfig, isPolite, isStale, liveRemote,
   nextLink, peerState, pickTransceiver, sdpSession, type Link, type LinkEvent, type MediaKind, type SeatRole,
@@ -45,6 +46,7 @@ export class Peer {
     this.say = o.send
     this.maxBitrate = o.maxBitrate
     const pc = new RTCPeerConnection(o.config)
+    debugPeer(pc)
     this.pc = pc
     pc.onnegotiationneeded = () => void this.offer()
     pc.onicecandidate = (e) => {

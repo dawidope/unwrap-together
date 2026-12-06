@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { debugHold } from '../../camera/debug'
 import type { Role } from '../../../shared/protocol'
 import { sendFlipbook } from '../../camera/flipbook'
 import { alreadyAllowed, callProfile, openCameraAndMic, playingVideo, type MediaFailure } from '../../camera/media'
@@ -57,6 +58,14 @@ export interface Call {
  * Nothing of it is stored. The faces and the call's state go to the live store, so only the presence
  * line renders when they change.
  */
+/** The partner's voice plays from a detached player; with `?debug` the panel may look at it. */
+function voicePlayer(): HTMLAudioElement {
+  const a = Object.assign(new Audio(), { autoplay: true })
+  const h = debugHold()
+  if (h) h.voice = a
+  return a
+}
+
 export function useCall(o: {
   line: RoomLine
   you: Role
@@ -105,7 +114,7 @@ export function useCall(o: {
   }, [])
   const unlockAudio = useCallback(() => {
     // On a phone a media element may only start with sound from a tap; one started there stays allowed.
-    audio.current ??= Object.assign(new Audio(), { autoplay: true })
+    audio.current ??= voicePlayer()
     const a = audio.current
     if (a.srcObject) playVoice()
     else void a.play().catch(() => undefined)
@@ -116,7 +125,7 @@ export function useCall(o: {
       const s = useLive.getState()
       const remote = v.video ? (s.remote?.getVideoTracks()[0] === v.video ? s.remote : new MediaStream([v.video])) : undefined
       useLive.setState({ link: v.link, remote, voice: !!v.audio, unanswered: v.unanswered })
-      audio.current ??= Object.assign(new Audio(), { autoplay: true })
+      audio.current ??= voicePlayer()
       const a = audio.current
       const playing = (a.srcObject as MediaStream | null)?.getAudioTracks()[0] ?? null
       if (playing === v.audio) return
@@ -191,6 +200,8 @@ export function useCall(o: {
         setStream(s)
         setVideo(s.getVideoTracks().length > 0 ? playingVideo(s) : null)
         useLive.setState({ local: s })
+        const h = debugHold()
+        if (h) h.local = s
       })
     },
     [stopLocal, unlockAudio, profile],

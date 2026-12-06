@@ -4,6 +4,8 @@ import { clientId, giverKeyFor, rememberGiverKey, resolveSeat } from '../net/ide
 import { useRoom } from '../net/store'
 import { GiftLive } from './gift/GiftLive'
 import { GiverElsewhere } from './gift/GiverElsewhere'
+import { CallDebug } from './gift/CallDebug'
+import { callDebugOn } from '../camera/debug'
 import { useGiftRoom } from './gift/useGiftRoom'
 import NotFound from './NotFound'
 
@@ -73,5 +75,10 @@ function GiftVisit({ id, urlKey, asRecipient, demo }: { id: string; urlKey: stri
       />
     )
   }
-  return <GiftLive line={line} giverKey={giverKey} you={you} gift={gift} room={room} online={status === 'open'} demoRun={demo} />
+  return (
+    <>
+      <GiftLive line={line} giverKey={giverKey} you={you} gift={gift} room={room} online={status === 'open'} demoRun={demo} />
+      {callDebugOn() && <CallDebug />}
+    </>
+  )
 }

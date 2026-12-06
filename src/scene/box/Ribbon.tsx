@@ -156,14 +156,26 @@ function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolea
 
 type Drape = { n: number; p: Float32Array }
 const drapes: { [tier: string]: Drape[] } = {}
+// A hot reload may have changed how the drape is worked out: forget the old one.
+import.meta.hot?.dispose(() => {
+  for (const key of Object.keys(drapes)) delete drapes[key]
+})
+
+/** Where the two halves of the fallen ribbon rest on the floor: it climbs a hair from one end to the other. */
+function liftTails(tails: Chain[], cap: number): void {
+  tails[0].lift = FLOOR_LIFT
+  tails[1].base = 2 * cap * FLOOR_LIFT
+  tails[1].lift = -FLOOR_LIFT
+}
 
 /**
  * The two tails as they hang at rest: laid out straight from the knot and
- * left to fall over the edges of the box. It is the same for every look, so
- * it is worked out once for each tier and kept: mounting a box, or changing
- * its look, does not run the simulation.
+ * left to fall over the edges of the box until they are still, in the same
+ * world the live tails are in. It is the same for every look, so it is
+ * worked out once for each tier and kept: mounting a box, or changing its
+ * look, does not run the simulation.
  */
-function drapeOf(low: boolean, seg: number): Drape[] {
+function drapeOf(low: boolean, seg: number, cap: number): Drape[] {
   const key = low ? 'low' : 'high'
   if (drapes[key]) return drapes[key]
   const tails: Chain[] = []
@@ -177,12 +189,28 @@ function drapeOf(low: boolean, seg: number): Drape[] {
       points.push((dx / l) * d, ANCHOR_Y + d * 0.02, (dz / l) * d)
     }
     const tail = createChain(points, count, seg)
+    tail.rest.fill(seg, 0, count - 1)
     tail.pinEnd = true
-    tail.keep = 0.93
     tails.push(tail)
   }
-  const sim = createSim(tails, { box: SHAPE, skin: SKIN, floor: FLOOR })
-  for (let i = 0; i < 150; i++) sim.step(1 / 60)
+  liftTails(tails, cap)
+  const sim = createSim(tails, { box: SHAPE, skin: SKIN, floor: FLOOR, rough: 1 })
+  // First in thick air, so they fall into place without swinging; then as the live tails are, until nothing
+  // has moved for a quarter of a second (or five seconds have gone): the pose kept is one the live tails stay in.
+  const seen = tails.map((tail) => tail.p.slice())
+  for (let round = 0; round < 2; round++) {
+    for (const tail of tails) tail.keep = round ? 0.985 : 0.93
+    for (let i = 1; i <= 300; i++) {
+      sim.step(1 / 60)
+      if (i % 15) continue
+      let moved = 0
+      tails.forEach((tail, t) => {
+        for (let j = 0; j < tail.n * 3; j++) moved = Math.max(moved, Math.abs(tail.p[j] - seen[t][j]))
+        seen[t].set(tail.p)
+      })
+      if (i >= 90 && moved < 2e-5) break
+    }
+  }
   return (drapes[key] = tails.map((tail) => ({ n: tail.n, p: tail.p.slice(0, tail.n * 3) })))
 }
 
@@ -211,7 +239,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
 
   const cap = Math.ceil((TAIL_LENGTH + PAYOUT + RELEASE_FEED) / detail.seg) + 4
   // How the tails are draped: where they start, and what a tail that was pulled about and let go finds its way back to.
-  const draped = drapeOf(low, detail.seg)
+  const draped = drapeOf(low, detail.seg, cap)
   const tails = draped.map((drape) => {
     const tail = createChain(Array.from(drape.p), cap, detail.seg)
     // (Its segments are of the one length, whatever the settled points measure to the last hair.)
@@ -219,10 +247,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     tail.pinEnd = true
     return tail
   })
-  // The fallen ribbon climbs a hair from one end to the other.
-  tails[0].lift = FLOOR_LIFT
-  tails[1].base = 2 * cap * FLOOR_LIFT
-  tails[1].lift = -FLOOR_LIFT
+  liftTails(tails, cap)
   const world = { box: SHAPE, skin: SKIN, floor: FLOOR, rough: 1 }
   const sim = createSim(tails, world)
 
@@ -662,21 +687,31 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
           if (!state.held[i]) {
             const home = draped[i]
             const count = Math.min(home.n, tail.n - 1)
-            for (let j = 0; j < count * 3; j++) astray = Math.max(astray, Math.abs(home.p[j] - tail.p[j]))
-            state.homing[i] = astray > (state.homing[i] ? 0.012 : 0.04)
+            let speed = 0
+            for (let j = 0; j < count * 3; j++) {
+              astray = Math.max(astray, Math.abs(home.p[j] - tail.p[j]))
+              speed = Math.max(speed, Math.abs(tail.p[j] - tail.prev[j]))
+            }
+            // It is home when it has come to rest near enough: where the draw and the tail's own wish to slide
+            // square to the edge balance, a centimetre or so short. Let go while still moving, the part that
+            // hangs would swing out again and have to be fetched back, for ever.
+            state.homing[i] = state.homing[i] ? astray > 0.025 || speed > 0.0002 : astray > 0.04
             if (state.homing[i]) {
               for (let j = 0; j < count; j++) {
                 const k = j * 3
                 const hx = home.p[k] - tail.p[k]
                 const hy = home.p[k + 1] - tail.p[k + 1]
                 const hz = home.p[k + 2] - tail.p[k + 2]
-                // A gentle draw, however far it has to go.
-                const gain = Math.min(16, 5 / (Math.sqrt(hx * hx + hy * hy + hz * hz) || 1))
+                // A gentle draw, however far it has to go, and a firm one over the last few centimetres:
+                // with nothing holding it, the tail would rather slide square to the edge than stop short of home.
+                const gain = Math.min(400, 5 / (Math.sqrt(hx * hx + hy * hy + hz * hz) || 1))
                 push(tail, j, hx * gain, hy * gain, hz * gain, dt)
               }
             }
           } else state.homing[i] = false
           tail.grip = state.held[i] || state.homing[i] ? 0 : 1
+          // On its way back it does not swing about.
+          tail.keep = state.homing[i] ? 0.95 : 0.985
           let least = 0
           if (state.held[i]) {
             state.grip[i] = Math.min(1, state.grip[i] + dt / 0.35)

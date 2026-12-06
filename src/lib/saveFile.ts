@@ -58,3 +58,42 @@ export async function saveFile(file: File): Promise<Saved> {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
   return 'downloaded'
 }
+
+/** A file made ahead of the tap that saves it. */
+export interface Prepared {
+  /** Starts making the file (once; again after a failure) and resolves with it. */
+  prepare(): Promise<File>
+  /** The file, once it is made. */
+  ready(): File | null
+}
+
+export function prepared(make: () => Promise<File>): Prepared {
+  let file: File | null = null
+  let making: Promise<File> | null = null
+  return {
+    prepare() {
+      making ??= make().then(
+        (f) => (file = f),
+        (e: unknown) => {
+          making = null
+          throw e
+        },
+      )
+      return making
+    },
+    ready: () => file,
+  }
+}
+
+/**
+ * Saves a prepared file. A phone opens its share sheet only for about a second after a tap
+ * (Safari), so a ready file goes to `saveFile` at once, with nothing awaited before it. If it is
+ * not ready yet, `slow` comes first (to say "Saving…"), then the file is made and saved; should
+ * the phone refuse by then, the file is kept, and the next tap takes the quick way.
+ */
+export async function savePrepared(file: Prepared, slow: () => Promise<void>): Promise<Saved> {
+  const ready = file.ready()
+  if (ready) return saveFile(ready)
+  await slow()
+  return saveFile(await file.prepare())
+}

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodeGif, quantize, type RgbaFrame } from './gif'
-import { CLIP_FRAME_MS, CLIP_HOLD_MS, clipDelays, gifFromFrames } from './reactionGif'
+import { CLIP_FRAME_MS, CLIP_HOLD_MS } from './clipTiming'
+import { clipDelays, encodeAside, gifFromFrames } from './reactionGif'
 
 // ── A small GIF reader, to check what the encoder wrote ──
 
@@ -214,5 +215,78 @@ describe('gifFromFrames', () => {
   it('refuses no frames, or frames of different sizes', () => {
     expect(() => gifFromFrames([])).toThrow()
     expect(() => encodeGif([frame(2, 2, () => [0, 0, 0]), frame(3, 2, () => [0, 0, 0])], [100, 100])).toThrow('same size')
+  })
+})
+
+describe('encodeAside', () => {
+  const frames = [frame(8, 4, (x, y) => [x * 30, y * 60, 90]), frame(8, 4, (x, y) => [200 - x * 20, y * 50, 10])]
+  const delays = [130, 1000]
+  const expected = encodeGif(frames, delays)
+
+  interface Fake {
+    onmessage: ((e: { data: unknown }) => void) | null
+    onerror: ((e: { preventDefault(): void }) => void) | null
+    url: URL
+    options: WorkerOptions
+    terminated: boolean
+  }
+
+  /** A stand-in for the module worker: `reply` decides what it answers. */
+  const fakeWorker = (reply: (w: Fake, data: { frames: RgbaFrame[]; delays: number[] }) => void) => {
+    const made: Fake[] = []
+    class FakeWorker implements Fake {
+      onmessage: ((e: { data: unknown }) => void) | null = null
+      onerror: ((e: { preventDefault(): void }) => void) | null = null
+      onmessageerror: (() => void) | null = null
+      terminated = false
+      constructor(readonly url: URL, readonly options: WorkerOptions) {
+        made.push(this)
+      }
+      postMessage(data: { frames: RgbaFrame[]; delays: number[] }) {
+        setTimeout(() => reply(this, data), 0)
+      }
+      terminate() {
+        this.terminated = true
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    return made
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('encodes on this thread where there are no workers', async () => {
+    expect(typeof Worker).toBe('undefined')
+    await expect(encodeAside(frames, delays)).resolves.toEqual(expected)
+  })
+
+  it('takes the bytes the worker sends back, from the module worker beside it', async () => {
+    const made = fakeWorker((w, data) => w.onmessage?.({ data: encodeGif(data.frames, data.delays) }))
+    const bytes = await encodeAside(frames, delays)
+    expect(bytes).toEqual(expected)
+    expect(made).toHaveLength(1)
+    expect(made[0].url.href).toMatch(/\/gifWorker\.ts$/)
+    expect(made[0].options).toEqual({ type: 'module' })
+    expect(made[0].terminated).toBe(true)
+  })
+
+  it.each([
+    ['fails to start', (w: Fake) => w.onerror?.({ preventDefault: () => undefined })],
+    ['answers null', (w: Fake) => w.onmessage?.({ data: null })],
+  ])('encodes here after all when the worker %s', async (_, reply) => {
+    const made = fakeWorker(reply)
+    await expect(encodeAside(frames, delays)).resolves.toEqual(expected)
+    expect(made[0].terminated).toBe(true)
+  })
+
+  it('encodes here when a worker cannot even be made', async () => {
+    vi.stubGlobal('Worker', function NoWorker() {
+      throw new Error('SecurityError')
+    })
+    await expect(encodeAside(frames, delays)).resolves.toEqual(expected)
+  })
+
+  it('rejects, rather than hanging, when the frames cannot be encoded anywhere', async () => {
+    fakeWorker((w) => w.onmessage?.({ data: null }))
+    await expect(encodeAside([frame(2, 2, () => [0, 0, 0]), frame(3, 2, () => [0, 0, 0])], [100, 100])).rejects.toThrow('same size')
   })
 })

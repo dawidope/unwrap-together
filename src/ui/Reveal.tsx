@@ -53,9 +53,26 @@ function useFloats(): { floats: Float[]; add(emoji: string, mine: boolean): void
   return { floats, add }
 }
 
+/** How long the photo's file waits for the polaroid to load the photo first, at most, in ms. */
+const POLAROID_FIRST_MS = 4000
+
+/**
+ * Resolves once the page has loaded `url` itself (the polaroid's texture), so asking for it again
+ * is answered from the HTTP cache instead of downloading it twice; or after `max` ms regardless.
+ */
+async function loadedByPage(url: string, max: number): Promise<void> {
+  const href = new URL(url, location.href).href
+  for (let waited = 0; waited < max; waited += 250) {
+    if (performance.getEntriesByName(href).some((e) => (e as PerformanceResourceTiming).responseEnd > 0)) return
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+}
+
 /** The gift's photo as a file to keep, named for whoever sent it. */
 async function photoFile(giftId: string, from: string): Promise<File> {
-  const res = await fetch(`/api/photos/${encodeURIComponent(giftId)}`)
+  const url = `/api/photos/${encodeURIComponent(giftId)}`
+  await loadedByPage(url, POLAROID_FIRST_MS)
+  const res = await fetch(url)
   if (!res.ok) throw new Error(`The photo did not load (${res.status}).`)
   const blob = await res.blob()
   const type = blob.type || 'image/jpeg'
@@ -96,8 +113,9 @@ export function Reveal(p: {
   const watching = p.role === 'spectator'
   const clip = p.clip && p.clip.length > 0 ? p.clip : null
   // The photo is the recipient's to keep (the giver has it already). A demo's is from the elves, whoever had their end.
+  // Both files are made ahead of the tap (see SaveButton): the photo comes from the HTTP cache, the polaroid loaded it.
   const photo = p.role === 'recipient' && !asking &&
-    <SaveButton label="Save the photo" make={() => photoFile(p.giftId, p.demo ? 'the elves' : p.from)} />
+    <SaveButton key={p.giftId} label="Save the photo" make={() => photoFile(p.giftId, p.demo ? 'the elves' : p.from)} />
   const back = p.role === 'giver'
     ? `/new?from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}`
     : `/new?to=${encodeURIComponent(p.from)}&from=${encodeURIComponent(p.to)}`
@@ -170,7 +188,7 @@ export function Reveal(p: {
               <h3>{possessive(p.to)} reaction</h3>
               <p>Three seconds, as it opened. {p.to} chose to send them to you.</p>
               <div className="ut-clip-acts">
-                <SaveButton label="Save the reaction" make={async () => new File([await reactionGif(clip)], reactionFileName(p.to), { type: 'image/gif' })} />
+                <SaveButton key={p.giftId} label="Save the reaction" make={async () => new File([await reactionGif(clip)], reactionFileName(p.to), { type: 'image/gif' })} />
                 <Link className="ut-textlink" to={back}>Wrap another</Link>
               </div>
             </div>

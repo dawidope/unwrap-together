@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react'
-import { CLIP_FRAME_MS, CLIP_HOLD_MS } from '../lib/reactionGif'
+import { CLIP_FRAME_MS, CLIP_HOLD_MS } from '../lib/clipTiming'
 
 const prefersStill = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches

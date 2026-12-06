@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { photoFileName, reactionFileName, safeName, saveFile } from './saveFile'
+import { photoFileName, prepared, reactionFileName, safeName, saveFile, savePrepared } from './saveFile'
 
 describe('file names', () => {
   it('keeps letters and digits, any other run becomes one dash', () => {
@@ -112,5 +112,98 @@ describe('saveFile', () => {
     expect(URL.revokeObjectURL).not.toHaveBeenCalled()
     vi.advanceTimersByTime(60_000)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:saved')
+  })
+})
+
+describe('prepared', () => {
+  const file = new File([new Uint8Array([1])], 'reaction-Mia.gif', { type: 'image/gif' })
+
+  it('makes the file once, however often it is asked', async () => {
+    const make = vi.fn(async () => file)
+    const p = prepared(make)
+    expect(p.ready()).toBeNull()
+    const [a, b] = await Promise.all([p.prepare(), p.prepare()])
+    expect(a).toBe(file)
+    expect(b).toBe(file)
+    await p.prepare()
+    expect(make).toHaveBeenCalledTimes(1)
+    expect(p.ready()).toBe(file)
+  })
+
+  it('tries again after a failure', async () => {
+    const make = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(file)
+    const p = prepared(make)
+    await expect(p.prepare()).rejects.toThrow('offline')
+    expect(p.ready()).toBeNull()
+    await expect(p.prepare()).resolves.toBe(file)
+    expect(make).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('savePrepared', () => {
+  const file = new File([new Uint8Array([1])], 'gift-from-Mia.jpg', { type: 'image/jpeg' })
+  const deferred = () => {
+    let resolve!: (f: File) => void
+    const promise = new Promise<File>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  let share: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    share = vi.fn(async () => undefined)
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    vi.stubGlobal('navigator', { canShare: () => true, share })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('hands a ready file to the share sheet straight from the tap, with no "Saving…"', async () => {
+    const p = prepared(async () => file)
+    await p.prepare()
+    const slow = vi.fn(async () => undefined)
+    const saving = savePrepared(p, slow)
+    expect(share).toHaveBeenCalledWith({ files: [file] }) // before anything was awaited
+    expect(slow).not.toHaveBeenCalled()
+    await expect(saving).resolves.toBe('shared')
+  })
+
+  it('says "Saving…" first when the file is not ready, then makes and shares it', async () => {
+    const made = deferred()
+    const order: string[] = []
+    const p = prepared(() => {
+      order.push('make')
+      return made.promise
+    })
+    share.mockImplementation(async () => void order.push('share'))
+    const saving = savePrepared(p, async () => void order.push('slow'))
+    await Promise.resolve()
+    expect(order).toEqual(['slow', 'make'])
+    made.resolve(file)
+    await expect(saving).resolves.toBe('shared')
+    expect(order).toEqual(['slow', 'make', 'share'])
+  })
+
+  it('waits for a file already being made instead of making another', async () => {
+    const made = deferred()
+    const make = vi.fn(() => made.promise)
+    const p = prepared(make)
+    void p.prepare() // the early start
+    const saving = savePrepared(p, async () => undefined)
+    made.resolve(file)
+    await expect(saving).resolves.toBe('shared')
+    expect(make).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the file when the phone refuses a late share, so the next tap shares it at once', async () => {
+    const denied = Object.assign(new Error('Not allowed'), { name: 'NotAllowedError' })
+    share.mockRejectedValueOnce(denied)
+    const make = vi.fn(async () => file)
+    const p = prepared(make)
+    await expect(savePrepared(p, async () => undefined)).rejects.toBe(denied)
+    const slow = vi.fn(async () => undefined)
+    const again = savePrepared(p, slow)
+    expect(share).toHaveBeenCalledTimes(2) // synchronously, on the second tap
+    await expect(again).resolves.toBe('shared')
+    expect(slow).not.toHaveBeenCalled()
+    expect(make).toHaveBeenCalledTimes(1)
   })
 })

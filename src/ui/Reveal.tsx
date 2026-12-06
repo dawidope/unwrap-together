@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { Link } from 'react-router'
 import type { Role } from '../../shared/protocol'
+import { reactionGif } from '../lib/reactionGif'
+import { photoFileName, reactionFileName } from '../lib/saveFile'
 import { startFresh } from '../lib/startFresh'
 import { roomEvents } from '../net/events'
 import { ConsentStrip } from './ConsentStrip'
 import { possessive } from './HudPinata'
 import { ReactionPlayer } from './ReactionPlayer'
+import { SaveButton } from './SaveButton'
 import { Tag } from './Tag'
 
 const EMOJI: readonly { emoji: string; label: string }[] = [
@@ -50,13 +53,23 @@ function useFloats(): { floats: Float[]; add(emoji: string, mine: boolean): void
   return { floats, add }
 }
 
+/** The gift's photo as a file to keep, named for whoever sent it. */
+async function photoFile(giftId: string, from: string): Promise<File> {
+  const res = await fetch(`/api/photos/${encodeURIComponent(giftId)}`)
+  if (!res.ok) throw new Error(`The photo did not load (${res.status}).`)
+  const blob = await res.blob()
+  const type = blob.type || 'image/jpeg'
+  return new File([blob], photoFileName(from, type), { type })
+}
+
 /**
  * What the tag says once the gift is in the light: when it was opened,
  * the reactions row, and one more thing depending on who is looking. The
  * recipient is asked about their reaction clip (a contact strip, two equal
  * buttons, nothing uploaded unless they say so); the giver is shown the clip
- * if one was sent; the two of them can wrap one back. Someone only watching
- * gets no reactions row (the moment is theirs) and an invitation to wrap a gift.
+ * if one was sent, and can save it as a GIF; the recipient can save the photo;
+ * the two of them can wrap one back. Someone only watching gets no reactions
+ * row and nothing to save (the moment is theirs), and an invitation to wrap a gift.
  */
 export function Reveal(p: {
   role: Role
@@ -81,6 +94,10 @@ export function Reveal(p: {
   // While the question about the clip is open it has the floor: the row comes back once it is answered.
   const asking = !!p.consent && !answered && !p.demo
   const watching = p.role === 'spectator'
+  const clip = p.clip && p.clip.length > 0 ? p.clip : null
+  // The photo is the recipient's to keep (the giver has it already). A demo's is from the elves, whoever had their end.
+  const photo = p.role === 'recipient' && !asking &&
+    <SaveButton label="Save the photo" make={() => photoFile(p.giftId, p.demo ? 'the elves' : p.from)} />
   const back = p.role === 'giver'
     ? `/new?from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}`
     : `/new?to=${encodeURIComponent(p.from)}&from=${encodeURIComponent(p.to)}`
@@ -95,7 +112,14 @@ export function Reveal(p: {
 
       {p.note?.trim() && !asking && <p className="ut-ps"><b>P.S.</b>{p.note}</p>}
       <Tag small className="ut-cue">
-        {!asking && <h2 className="ut-opened">{p.caption}</h2>}
+        {!asking && (photo ? (
+          <div className="ut-opened-row">
+            <h2 className="ut-opened">{p.caption}</h2>
+            {photo}
+          </div>
+        ) : (
+          <h2 className="ut-opened">{p.caption}</h2>
+        ))}
         <div className="ut-reacts" role="group" aria-label="React" hidden={asking || watching}>
           {EMOJI.map(({ emoji, label }) => (
             <button
@@ -139,13 +163,16 @@ export function Reveal(p: {
             />
             {answered && <Link className="ut-textlink" to={back}>Wrap one back for {p.from}</Link>}
           </div>
-        ) : p.clip && p.clip.length > 0 ? (
+        ) : clip ? (
           <div className="ut-sheet ut-sheet-clip">
-            <ReactionPlayer frames={p.clip} />
+            <ReactionPlayer frames={clip} />
             <div>
               <h3>{possessive(p.to)} reaction</h3>
               <p>Three seconds, as it opened. {p.to} chose to send them to you.</p>
-              <Link className="ut-textlink" to={back}>Wrap another</Link>
+              <div className="ut-clip-acts">
+                <SaveButton label="Save the reaction" make={async () => new File([await reactionGif(clip)], reactionFileName(p.to), { type: 'image/gif' })} />
+                <Link className="ut-textlink" to={back}>Wrap another</Link>
+              </div>
             </div>
           </div>
         ) : watching ? (

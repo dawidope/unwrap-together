@@ -469,6 +469,11 @@ button.ut-cam{cursor:pointer}
   box-shadow:0 10px 16px -8px rgba(4,20,14,.7);overflow-wrap:anywhere}
 .ut-ps b{font-family:var(--text);font-weight:700;font-size:11px;color:var(--ink-soft);display:block;margin-bottom:2px}
 .ut-opened{font-size:22px;line-height:1.12;margin-bottom:10px}
+/* "Save the photo" stands beside the caption; the caption wraps around its longest word, a long
+   word on the button ("Couldn’t save. Try again.") wraps inside it. */
+.ut-opened-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.ut-opened-row .ut-opened{margin-bottom:0}
+.ut .ut-save{flex:none;max-width:min(100%,10.5em);text-wrap:balance}
 .ut-reacts[hidden]{display:none}
 .ut-reacts{display:flex;gap:8px;align-items:center}
 .ut .ut-reacts button{width:48px;height:48px;border-radius:50%;border:2px solid rgba(30,27,24,.75);font-size:23px;line-height:1;background:var(--manila-lit);
@@ -489,6 +494,7 @@ button.ut-cam{cursor:pointer}
 .ut .ut-sheet-clip .ut-reaction .ut-btn-s{min-width:0;min-height:44px;padding:0 8px;font-size:13px;border:0}
 .ut-sheet-clip h3{font-size:21px;line-height:1.15;margin-bottom:4px;overflow-wrap:anywhere}
 .ut-sheet-clip p{font-size:13.5px;line-height:1.4;color:var(--ink-soft)}
+.ut-clip-acts{display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;margin-top:6px}
 
 @media (min-width:900px) and (orientation:landscape){
   .ut-gift-ui{padding:14px 44px 30px}
@@ -567,6 +573,11 @@ button.ut-cam{cursor:pointer}
   .ut-qrcode{width:64px;height:64px}
   .ut-lobby-send .ut-btn{font-size:15px;padding:0 10px}
   .ut-opened{font-size:19px;margin-bottom:6px}
+  .ut-opened-row{flex-wrap:wrap;justify-content:flex-start;gap:4px;margin-bottom:6px}
+  /* The giver's clip: a smaller print, and the name and the two actions beside it, all on the screen. */
+  .ut-sheet-clip{grid-template-columns:92px 1fr;gap:4px 10px;margin-top:8px}
+  .ut-sheet-clip h3{font-size:18px}
+  .ut-sheet-clip p,.ut-sheet-clip .ut-reaction figcaption span{display:none}
   .ut-reacts{gap:3px}
   .ut-back{margin-top:8px;min-height:48px}
   .ut-assist{margin-bottom:4px}

@@ -1,7 +1,5 @@
 import { useEffect, useState, type JSX } from 'react'
-
-const FPS = 8
-const HOLD_MS = 1000
+import { CLIP_FRAME_MS, CLIP_HOLD_MS } from '../lib/reactionGif'
 
 const prefersStill = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -15,7 +13,7 @@ export function ReactionPlayer({ frames }: { frames: string[] }): JSX.Element | 
 
   useEffect(() => {
     if (!playing || last < 1) return
-    const timer = setTimeout(() => setI(at >= last ? 0 : at + 1), at >= last ? HOLD_MS : 1000 / FPS)
+    const timer = setTimeout(() => setI(at >= last ? 0 : at + 1), at >= last ? CLIP_HOLD_MS : CLIP_FRAME_MS)
     return () => clearTimeout(timer)
   }, [playing, at, last])
 

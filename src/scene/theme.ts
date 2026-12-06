@@ -126,8 +126,8 @@ export const sceneTheme = {
 
   /** Radius of the sphere the subject is framed in, around `cameraTarget`. */
   subjectRadius: 1.1,
-  /** Phone UI bands the subject must stay clear of, in CSS px. */
-  reserved: { top: 150, bottom: 230 },
+  /** Phone UI bands the subject must stay clear of, in CSS px. The bottom one holds the cue tag and, under its text, the hosting badge. */
+  reserved: { top: 150, bottom: 290 },
 
   /** Paper, ribbon and star colours of the four looks: the same list the UI's swatches are drawn from. */
   looks: LOOKS,

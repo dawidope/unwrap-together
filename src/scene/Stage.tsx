@@ -115,6 +115,11 @@ export function Stage(p: {
   // canvas: the pool of light on the backdrop moves with it.
   const shift = useRef<[number, number]>([0, 0])
 
+  // The page's own layers follow the render budget too (see theme.css, `[data-tier=low]`).
+  useLayoutEffect(() => {
+    document.documentElement.dataset.tier = tier
+  }, [tier])
+
   const first = useRef({ set: p.set, dim: p.dim })
   useLayoutEffect(() => {
     const style = document.documentElement.style

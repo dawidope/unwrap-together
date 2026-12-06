@@ -55,10 +55,25 @@ function Loading() {
   return <div className="ut ut-loading" aria-busy="true" />
 }
 
+/**
+ * Development only, with `?badge=1`: a stand-in for the "Powered by Netlify" pill that production
+ * pins to the bottom right corner of every page (about 175 x 38 px, 18 px in), to check that nothing
+ * to tap or read ends up under it.
+ */
+function BadgeStandIn() {
+  if (!import.meta.env.DEV || !new URLSearchParams(location.search).has('badge')) return null
+  return (
+    <div aria-hidden="true" style={{ position: 'fixed', right: 18, bottom: 18, width: 175, height: 38, zIndex: 2147483647, borderRadius: 19, background: '#fff', color: '#111', font: '600 12px/38px sans-serif', textAlign: 'center', boxShadow: '0 2px 8px rgba(0,0,0,.4)' }}>
+      Powered by Netlify
+    </div>
+  )
+}
+
 export default function App() {
   useAudioUnlock()
   return (
     <AppError>
+      <BadgeStandIn />
       <BrowserRouter>
         <Suspense fallback={<Loading />}>
           <Routes>

@@ -76,8 +76,8 @@ export default function Landing() {
           <h2 id="server-h">How Netlify Server powers this</h2>
           <div className="ut-facts">
             <div><h3>One room per gift</h3><p>A live WebSocket room holds both of you, the phase and every tear, so you see the same paper.</p></div>
-            <div><h3>The server makes the calls</h3><p>It seats the two of you, releases the ribbon, rules on every piñata hit and seeds the burst so both screens match.</p></div>
-            <div><h3>It connects your faces</h3><p>The room passes the handshake for live video and voice, which then run device to device. If your networks block a direct call, the room relays a few frames a second instead. Nothing is stored.</p></div>
+            <div><h3>The server makes the calls</h3><p>It seats the two of you, releases the ribbon, counts every hit and its damage, and seeds the burst so both screens match.</p></div>
+            <div><h3>It connects your faces</h3><p>The room passes the handshake for live video and voice, which then run device to device. If your networks block a direct call, the room relays about ten frames a second instead. The call is never stored.</p></div>
           </div>
           <div className="ut-qr">
             <DemoQr />

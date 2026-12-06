@@ -14,7 +14,7 @@
 ## How Netlify Server is used
 
 - WebSocket rooms hold both people's live state, one room per gift.
-- The server decides the seats, the ribbon release, every piñata hit and the shared burst seed, so both screens see the same explosion.
+- The server decides the seats and the ribbon release, counts every piñata hit and its damage, and picks the shared burst seed, so both screens see the same explosion.
 - It sets up a live video and voice call between the two people: the call itself goes peer to peer (WebRTC), and the server only relays the call setup (signalling), and only between the two seats. When a direct connection isn't possible, it relays a ~10 fps camera flipbook instead (no voice). Video and voice are never stored.
 
 Supporting detail:
@@ -32,7 +32,7 @@ Unwrap Together lets you wrap a photo and a note as a paper-wrapped box or a sev
 ## How to judge it in 2 minutes
 
 1. Open https://unwrap-together.netlify.app/demo. You are the recipient and an elf holds the rope.
-2. Swipe across the star to swing. A few hits crack it; the last one bursts it in slow motion.
+2. Swipe across the star to swing. It takes about ten good hits; the last one bursts it in slow motion.
 3. The photo develops as a polaroid with the note.
 4. Optional: scan the QR on the page with a phone to take over the rope from the elf.
 5. Try `/demo?mode=box`: drag your end of the ribbon until it releases, then peel the paper.

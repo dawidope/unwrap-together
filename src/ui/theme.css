@@ -75,6 +75,8 @@
 .ut-tag-slip{--tag-top:var(--tag-b)}
 .ut-tag-slip>.ut-tag-card{clip-path:none;border-radius:3px}
 .ut-tag-slip>.ut-eyelet{display:none}
+/* A slow phone: one cheap shadow under the tag. */
+[data-tier=low] .ut-tag{filter:drop-shadow(0 5px 7px rgba(4,20,14,.5))}
 .ut-rule{border:0;border-top:2px dashed rgba(30,27,24,.4);margin:16px 0}
 
 /* ───────── twine ───────── */
@@ -177,7 +179,7 @@ a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
 .ut-facts p{font-size:15px;line-height:1.45;color:var(--ink-soft)}
 .ut-server .ut-qr{display:none}
 .ut-colophon{position:relative;z-index:1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;color:var(--soft);font-size:14px;
-  padding:14px calc(22px + var(--safe-r)) calc(24px + var(--safe-b)) calc(22px + var(--safe-l))}
+  padding:14px calc(22px + var(--safe-r)) calc(76px + var(--safe-b)) calc(22px + var(--safe-l))}
 
 @media (min-width:1080px) and (orientation:landscape){
   .ut-land-screen{min-height:max(var(--screen-h),720px);justify-content:center;padding:40px 72px}
@@ -209,12 +211,12 @@ a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
   .ut-server .ut-qr{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:center;font-size:14.5px;line-height:1.4;color:var(--ink-soft)}
   .ut-server .ut-qr svg{width:96px;height:96px;display:block;border-radius:4px}
   .ut-server .ut-qr b{display:block;font-family:var(--stamp);font-weight:400;font-size:18px;line-height:1.2;color:var(--ink);margin-bottom:2px}
-  .ut-colophon{padding:14px 72px 30px}
+  .ut-colophon{padding:14px 72px 76px}
 }
 
 /* ───────── the desk (create, share, lost pages): a tag being filled in ───────── */
 .ut-desk-col{position:relative;max-width:500px;margin:0 auto;min-height:var(--screen-h);display:flex;flex-direction:column;
-  padding:calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(20px + var(--safe-b)) calc(14px + var(--safe-l));
+  padding:calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(76px + var(--safe-b)) calc(14px + var(--safe-l));
   animation:exposeType .45s ease-out both}
 .ut-form-tag{--cut:46px;--tag-top:50px;--tag-x:22px;--tag-b:22px;--eye-top:12px;--eye:28px}
 .ut-bar{display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:14.5px;color:var(--ink-soft)}
@@ -366,12 +368,14 @@ button.ut-cam{cursor:pointer}
   user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
 /* The print keeps to the corners of the sheet, well away from the gift. */
 .ut-gift>.ut-print{z-index:1;opacity:.42;-webkit-mask-image:radial-gradient(78% 62% at 50% 46%,transparent 74%,#000 100%);mask-image:radial-gradient(78% 62% at 50% 46%,transparent 74%,#000 100%)}
+/* Off for the climax, and on a slow phone: a masked, rotated layer over the canvas is not free. */
+.ut-gift.ut-still>.ut-print,[data-tier=low] .ut-gift>.ut-print{display:none}
 .ut-gift-wait{display:grid;place-items:center}
 .ut-gift-wait p{font-family:var(--stamp);font-size:22px;animation:breathe 2.4s ease-in-out infinite}
 .ut-curtain{position:absolute;inset:0;z-index:2;background:#0B1711;opacity:0;pointer-events:none;transition:opacity .55s ease-out}
 .ut-curtain.ut-down{opacity:1;transition:opacity .24s ease-in}
 .ut-gift-ui{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;pointer-events:none;
-  padding:calc(4px + var(--safe-t)) calc(var(--gutter) + var(--safe-r)) calc(12px + var(--safe-b)) calc(var(--gutter) + var(--safe-l))}
+  padding:calc(4px + var(--safe-t)) calc(var(--gutter) + var(--safe-r)) 0 calc(var(--gutter) + var(--safe-l))}
 .ut-gift-ui :where(button,a,.ut-sheet,.ut-qrcode){pointer-events:auto}
 /* In the climax the captions fade out, but a call's faces stay: that is the moment to see them. */
 .ut-slate,.ut-gift-tools,.ut-watching,.ut-line,.ut-hud-wrap{transition:opacity .15s linear}
@@ -383,8 +387,10 @@ button.ut-cam{cursor:pointer}
 .ut-watching{font-size:14px;font-weight:500;padding-top:6px;text-shadow:var(--halo)}
 .ut-paused .ut-chip.ut-empty{animation:none;opacity:.5}
 
-/* The cue: the tag under the gift. A bottom sheet on a phone, a side tag on a wide screen. */
-.ut-cue{pointer-events:none;transform:rotate(-.7deg);margin:0 -4px}
+/* The cue: the tag under the gift. A bottom sheet on a phone, a side tag on a wide screen.
+   On a phone it runs off the bottom edge and keeps 58 px of blank card under its last line: that is
+   where the host pins its "Powered by Netlify" pill (175 x 38 px, 18 px in from the bottom right). */
+.ut-cue{pointer-events:none;transform:rotate(-.7deg);margin:0 -4px -4px;--tag-b:calc(62px + var(--safe-b))}
 .ut-cue .ut-tag-card{padding-left:18px;padding-right:18px}
 
 /* lobby */
@@ -406,7 +412,8 @@ button.ut-cam{cursor:pointer}
 .ut-hud-title{font-size:40px;line-height:1.04;overflow-wrap:anywhere}
 .ut-hud-title.ut-hud-wait{font-size:25px;line-height:1.12}
 .ut-gauge-cap{display:flex;justify-content:space-between;gap:12px;color:var(--ink-soft);font-size:13.5px;line-height:1.3;margin-top:6px}
-.ut-gauge-cap b{color:var(--ink);font-weight:700}
+.ut-gauge-cap b{color:var(--ink);font-weight:700;white-space:nowrap}
+.ut-gauge-cap span:last-child:not(:first-child){flex:none}
 .ut-hud .ut-sub{margin:4px 0 0;font-size:13.5px;line-height:1.35}
 /* Hits are stamped on the tag: a seven-point star for every tenth of the way. */
 .ut-stars{display:flex;gap:3px;margin:8px 0 0;height:26px}
@@ -416,7 +423,7 @@ button.ut-cam{cursor:pointer}
 .ut-peelbar{height:10px;border-radius:5px;background:rgba(30,27,24,.16);margin:12px 0 2px;position:relative;overflow:hidden}
 .ut-peelbar i{position:absolute;left:0;top:0;bottom:0;background:var(--stripes);transition:width .25s linear}
 /* The rope: a length of twine down the edge, with the giver's hand on it. */
-.ut-ropeline{position:absolute;right:calc(20px + var(--safe-r));top:calc(150px + var(--safe-t));bottom:calc(262px + var(--safe-b));width:44px;z-index:1;color:var(--cream)}
+.ut-ropeline{position:absolute;right:calc(20px + var(--safe-r));top:calc(150px + var(--safe-t));bottom:calc(312px + var(--safe-b));width:44px;z-index:1;color:var(--cream)}
 .ut-ropeline::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:4px;margin-left:-2px;border-radius:2px;background:var(--stripes);box-shadow:2px 2px 2px rgba(4,20,14,.45)}
 .ut-ropeline .ut-hand{position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;color:var(--ink);
   background:var(--manila);box-shadow:0 0 0 2.5px var(--brass-lit),0 0 0 4.5px var(--brass),0 6px 10px rgba(4,20,14,.6);display:grid;place-items:center;font-family:var(--stamp);font-size:16px;transition:top .12s linear}
@@ -505,7 +512,7 @@ button.ut-cam{cursor:pointer}
 @keyframes stampIn{from{transform:rotate(var(--r,0deg)) scale(1.7);opacity:0}to{transform:rotate(var(--r,0deg)) scale(1);opacity:1}}
 
 /* ───────── /demo: the wait while a demo gift is wrapped ───────── */
-.ut-demo{display:flex;flex-direction:column;padding:calc(var(--safe-t) + 18px) 22px calc(var(--safe-b) + 24px)}
+.ut-demo{display:flex;flex-direction:column;padding:calc(var(--safe-t) + 18px) 22px calc(var(--safe-b) + 76px)}
 .ut-demo-mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
 .ut-demo-mid .ut-elf{border-radius:50%!important;box-shadow:0 0 0 4px var(--brass-lit),0 0 0 7px var(--brass),0 12px 20px rgba(4,20,14,.6)!important}
 .ut-demo-no{font-size:15px;font-weight:600;color:var(--soft);margin-top:6px}
@@ -547,7 +554,7 @@ button.ut-cam{cursor:pointer}
   background:var(--fibre),linear-gradient(180deg,var(--manila-lit),var(--manila));box-shadow:0 2px 0 rgba(0,0,0,.25),0 22px 34px rgba(4,20,14,.7);
   animation:exposeType .25s ease-out both}
 /* Opened on a phone, the card stands above the bottom-right corner, where production pins the "Powered by Netlify" badge. */
-.ut-demob.ut-open .ut-demob-card{display:grid;position:fixed;left:calc(var(--gutter) + var(--safe-l));right:calc(var(--gutter) + var(--safe-r));bottom:calc(56px + var(--safe-b))}
+.ut-demob.ut-open .ut-demob-card{display:grid;position:fixed;left:calc(var(--gutter) + var(--safe-l));right:calc(var(--gutter) + var(--safe-r));bottom:calc(66px + var(--safe-b))}
 .ut-demob-who{display:flex;align-items:center;gap:10px;margin-bottom:6px}
 .ut-demob-who .ut-elf{border-radius:50%!important;box-shadow:0 0 0 2px var(--brass)!important;flex:none}
 .ut-demob-who b{font-family:var(--stamp);font-weight:400;font-size:18px;line-height:1.2}

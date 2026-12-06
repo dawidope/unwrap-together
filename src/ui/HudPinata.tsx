@@ -81,11 +81,11 @@ export function HudPinata(p: {
           {giver ? (
             <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M5 8h12M5 11h12M5 14h12" /></svg>
           ) : (
-            (p.from.trim()[0] ?? '?').toUpperCase()
+            (p.from.trim().replace(/^the\s+/i, '')[0] ?? '?').toUpperCase()
           )}
         </span>
         {giver && <svg className="ut-ar ut-down" viewBox="0 0 14 9"><path d="M2 1.500 7 7l5-5.500" /></svg>}
-        <small>{giver ? 'Drag the rope' : `${possessive(p.from)} rope`}</small>
+        <small>{giver ? 'Drag the rope' : `${possessive(cap(p.from))} rope`}</small>
       </div>
 
       <Tag as="section" small className="ut-cue ut-hud" aria-label="Piñata">

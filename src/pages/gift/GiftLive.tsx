@@ -125,6 +125,18 @@ export function GiftLive(p: {
     }
   }, [gift.to])
 
+  // The browser's own bar follows the sheet: darker while the lights are down.
+  const lightsDown = stage.dim > 0.5
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) return
+    const before = meta.content
+    meta.content = lightsDown ? '#12291F' : '#1F4A3A'
+    return () => {
+      meta.content = before
+    }
+  }, [lightsDown])
+
   // The chime: the other one has just come in.
   const wasOnline = useRef(partnerOnline)
   useEffect(() => {
@@ -258,7 +270,7 @@ export function GiftLive(p: {
         <header className={inFilm ? 'ut-gift-top ut-off' : 'ut-gift-top'}>
           <div className="ut-gift-bar">
             {/* A phone that took the elf's end of a demo is not the one the gift is for. */}
-            <h1 className="ut-slate">{demo && you === 'giver' ? 'You’re the elf now' : `For ${gift.to}, from ${gift.from}`}</h1>
+            <h1 className="ut-slate">{demo ? (you === 'giver' ? 'You’re the elf now' : 'From the elves') : `For ${gift.to}, from ${gift.from}`}</h1>
             <div className="ut-gift-tools">
               {!p.online && <span className="ut-cam" role="status">Reconnecting…</span>}
               {live && you !== 'spectator' && <CameraToggle on={call.on} failure={call.failure} onChange={call.toggle} />}

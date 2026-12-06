@@ -1,6 +1,6 @@
 import type { ClientMsg, ServerMsg } from '../shared/protocol.ts'
-import { FRAME_ROLE_BYTE } from '../shared/protocol.ts'
-import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC, MAX_MSGS_PER_SEC, MAX_MSG_BURST, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
+import { FRAME_ROLE_BYTE, VOICE_MARK, VOICE_ROLE_BYTE } from '../shared/protocol.ts'
+import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC, MAX_MSGS_PER_SEC, MAX_MSG_BURST, MAX_RTC_CHARS, MAX_RTC_PER_SEC, MAX_VOICE_BYTES, MAX_VOICE_PER_SEC } from '../shared/rules.ts'
 import { GIFT_ID_RE, sha256Hex } from '../shared/ids.ts'
 import { cleanRtcSignal } from '../shared/rtc.ts'
 import { BOT_CLIENT_ID, Room, type Outgoing } from './room.ts'
@@ -33,6 +33,7 @@ interface Client {
   socket: SocketLike
   clientId: string | null
   frameTimes: number[]
+  voiceTimes: number[]
   rtcTimes: number[]
   /** Messages in words this socket may still send (a token bucket), and when that was last topped up. */
   words: number
@@ -79,7 +80,7 @@ export class Rooms {
   attach(giftId: string | null, socket: SocketLike): Promise<void> {
     this.sockets.add(socket)
     return new Promise<void>((resolve) => {
-      const client: Client = { socket, clientId: null, frameTimes: [], rtcTimes: [], words: MAX_MSG_BURST, wordsAt: this.deps.now() }
+      const client: Client = { socket, clientId: null, frameTimes: [], voiceTimes: [], rtcTimes: [], words: MAX_MSG_BURST, wordsAt: this.deps.now() }
       let entry: Entry | null = null
       let closed = false
       let queue: Promise<void> = Promise.resolve()
@@ -104,7 +105,11 @@ export class Rooms {
         if (closed) return
         if (typeof raw !== 'string') {
           const bin = typeof Blob !== 'undefined' && raw instanceof Blob ? await raw.arrayBuffer() : raw
-          if (entry && client.clientId !== null) this.relayFrame(entry, client, new Uint8Array(bin as ArrayBuffer))
+          if (!entry || client.clientId === null) return
+          const bytes = new Uint8Array(bin as ArrayBuffer)
+          // A voice chunk starts with its mark; anything else is a flipbook frame (a JPEG starts 0xFF).
+          if (bytes[0] === VOICE_MARK) this.relayVoice(entry, client, bytes)
+          else this.relayFrame(entry, client, bytes)
           return
         }
         const data = raw
@@ -295,12 +300,35 @@ export class Rooms {
     client.frameTimes = client.frameTimes.filter((t) => now - t < 1000)
     if (client.frameTimes.length >= MAX_FRAMES_PER_SEC) return
     client.frameTimes.push(now)
-    const other = role === 'giver' ? 'recipient' : 'giver'
     const out = new Uint8Array(bytes.byteLength + 1)
     out[0] = FRAME_ROLE_BYTE[role]
     out.set(bytes, 1)
+    this.sendBinaryToSeat(entry, role === 'giver' ? 'recipient' : 'giver', out, client)
+  }
+
+  /**
+   * A chunk of one seat holder's voice, while the call cannot go device to device: to the other seat
+   * holder only (never a spectator, never the elf), with the mark swapped for whose voice it is. Its own
+   * budget, apart from the flipbook's and from the words'; past it, a chunk is dropped without a word.
+   * Nothing of it is kept or logged.
+   */
+  private relayVoice(entry: Entry, client: Client, bytes: Uint8Array): void {
+    const role = entry.room.roleOf(client.clientId!)
+    if (role === 'spectator') return
+    if (bytes.byteLength < 2 || bytes.byteLength > MAX_VOICE_BYTES) return
+    const now = this.deps.now()
+    client.voiceTimes = client.voiceTimes.filter((t) => now - t < 1000)
+    if (client.voiceTimes.length >= MAX_VOICE_PER_SEC) return
+    client.voiceTimes.push(now)
+    const out = bytes.slice()
+    out[0] = VOICE_ROLE_BYTE[role]
+    this.sendBinaryToSeat(entry, role === 'giver' ? 'recipient' : 'giver', out, client)
+  }
+
+  /** Binary to every socket of whoever holds `seat`, except the sender's own. */
+  private sendBinaryToSeat(entry: Entry, seat: 'giver' | 'recipient', out: Uint8Array, from: Client): void {
     for (const c of entry.clients) {
-      if (c !== client && c.clientId !== null && entry.room.roleOf(c.clientId) === other) {
+      if (c !== from && c.clientId !== null && entry.room.roleOf(c.clientId) === seat) {
         try { c.socket.send(out) } catch { /* socket gone */ }
       }
     }
@@ -309,7 +337,8 @@ export class Rooms {
   /**
    * WebRTC signalling: from one seat holder to the other, and to nobody else (not spectators, not the
    * elf, which has no socket). Size-capped, rate-limited per sender, rebuilt from known fields, never kept.
-   * The call it sets up runs device to device; no picture or sound ever comes through here.
+   * The call it sets up runs device to device; no picture or sound ever comes through here (when it
+   * cannot, the flipbook and the voice come as binary messages: relayFrame, relayVoice).
    */
   private relayRtc(entry: Entry, client: Client, chars: number, data: unknown): void {
     const role = entry.room.roleOf(client.clientId!)

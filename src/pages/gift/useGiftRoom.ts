@@ -5,7 +5,7 @@ import { connectRoom, type RoomConnection } from '../../net/socket'
 import { useRoom } from '../../net/store'
 
 /** What the page may say to the room. Safe to call at any time; words said while offline are dropped. */
-export type RoomLine = Pick<RoomConnection, 'send' | 'sendFrame' | 'buffered'>
+export type RoomLine = Pick<RoomConnection, 'send' | 'sendFrame' | 'sendVoice' | 'buffered'>
 
 /** The store outlives pages: every visit starts from nothing, not from the last gift. */
 const EMPTY = { status: 'connecting', you: 'spectator', gift: undefined, room: undefined, error: undefined, giverElsewhere: undefined } as const
@@ -50,6 +50,7 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined, client
     () => ({
       send: (m: ClientMsg) => conn.current?.send(m),
       sendFrame: (b: ArrayBuffer) => conn.current?.sendFrame(b),
+      sendVoice: (b: ArrayBuffer) => conn.current?.sendVoice(b),
       buffered: () => conn.current?.buffered() ?? 0,
     }),
     [],

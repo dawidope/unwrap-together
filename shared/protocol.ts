@@ -20,7 +20,9 @@ export interface RoomState {
 
 /**
  * WebRTC signalling between the two seats. The room only passes these on, from one seat holder to
- * the other; the call itself (video and voice) goes straight between the two devices, never via the server.
+ * the other; the call itself (video and voice) goes straight between the two devices. Only when the two
+ * cannot reach each other do the picture (a flipbook) and the voice come through the room, as binary
+ * messages (below), from one seat to the other, never stored.
  */
 export type RtcSignal =
   | { kind: 'offer' | 'answer'; sdp: string }
@@ -67,5 +69,28 @@ export type ServerMsg =
   | { t: 'rtc'; data: RtcSignal }                  // from the other seat
   | { t: 'error'; code: 'not_found' | 'bad_message' }
 
-// Binary WS frames: client→server = raw JPEG bytes; server→client = [roleByte, ...jpeg], roleByte 0=giver 1=recipient.
+/*
+ * Binary WS messages, only while the call cannot go device to device.
+ * client→server: a flipbook frame is the raw JPEG (it always starts 0xFF 0xD8); a voice chunk is
+ *   [VOICE_MARK, ...G.711 μ-law bytes] (16 kHz mono, 40 ms: 640 bytes).
+ * server→client: [first byte, ...bytes as sent, without the mark]; the first byte says what it is and
+ *   whose: FRAME_ROLE_BYTE for a picture, VOICE_ROLE_BYTE for a voice chunk.
+ */
 export const FRAME_ROLE_BYTE = { giver: 0, recipient: 1 } as const
+export const VOICE_ROLE_BYTE = { giver: 2, recipient: 3 } as const
+/** First byte of a voice chunk from a client: 'V'. A JPEG never starts with it (always 0xFF). */
+export const VOICE_MARK = 0x56
+/** The relayed voice: samples a second, and samples (= μ-law bytes) in one chunk (40 ms). */
+export const VOICE_RATE = 16_000
+export const VOICE_CHUNK_SAMPLES = 640
+
+/** What a binary message from the server carries, by its first byte; null for a byte nobody sends. */
+export function binaryKind(first: number | undefined): { kind: 'frame' | 'voice'; role: 'giver' | 'recipient' } | null {
+  switch (first) {
+    case FRAME_ROLE_BYTE.giver: return { kind: 'frame', role: 'giver' }
+    case FRAME_ROLE_BYTE.recipient: return { kind: 'frame', role: 'recipient' }
+    case VOICE_ROLE_BYTE.giver: return { kind: 'voice', role: 'giver' }
+    case VOICE_ROLE_BYTE.recipient: return { kind: 'voice', role: 'recipient' }
+    default: return null
+  }
+}

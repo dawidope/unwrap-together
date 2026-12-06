@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { STALE_AFTER_HIDDEN_MS, WELCOME_TIMEOUT_MS, connectRoom } from './socket'
 import { useRoom } from './store'
 import { roomEvents, type RoomEvent } from './events'
+import { FRAME_ROLE_BYTE, VOICE_MARK, VOICE_ROLE_BYTE } from '../../shared/protocol'
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = []
@@ -109,6 +110,39 @@ describe('connectRoom', () => {
     expect(e.t).toBe('frame')
     expect(e.role).toBe('recipient')
     expect(e.jpeg.size).toBe(3)
+  })
+
+  it('routes binary by its first byte: pictures and voice, each with whose it is', () => {
+    connect()
+    last().open()
+    const events: RoomEvent[] = []
+    roomEvents.on((e) => events.push(e))
+    const send = (...b: number[]) => last().serverSend(new Uint8Array(b).buffer)
+    send(FRAME_ROLE_BYTE.giver, 0xff, 0xd8)
+    send(VOICE_ROLE_BYTE.giver, 1, 2, 3)
+    send(VOICE_ROLE_BYTE.recipient, 0xff)
+    send(FRAME_ROLE_BYTE.recipient, 0xff, 0xd8, 0xff, 0xe0)
+    send(0x56, 9) // a client's voice mark, never sent by the server: nothing
+    send(200, 1)
+    expect(events.map((e) => [e.t, 'role' in e ? e.role : null])).toEqual([
+      ['frame', 'giver'],
+      ['voice', 'giver'],
+      ['voice', 'recipient'],
+      ['frame', 'recipient'],
+    ])
+    const v = events[1] as Extract<RoomEvent, { t: 'voice' }>
+    expect([...v.ulaw]).toEqual([1, 2, 3])
+    expect((events[3] as Extract<RoomEvent, { t: 'frame' }>).jpeg.size).toBe(4)
+  })
+
+  it('sends voice chunks as they are, only while open', () => {
+    const c = connect()
+    const chunk = new Uint8Array([VOICE_MARK, 0xff, 0x7f]).buffer
+    c.sendVoice(chunk)
+    expect(last().sent).toHaveLength(0)
+    last().open()
+    c.sendVoice(chunk)
+    expect(last().sent[1]).toBe(chunk)
   })
 
   it('welcome and state update the store; others go to events; backoff resets', () => {

@@ -12,6 +12,13 @@ export const PINATA_INTRO_MS = 3000            // 'together' phase length in pin
 export const MAX_FRAME_BYTES = 65_536
 export const MAX_FRAMES_PER_SEC = 12
 /**
+ * The voice through the room (only when the call cannot go device to device): one chunk, at most, and
+ * how many a socket may pass on per second. A chunk is 641 bytes, 25 a second; the rest is headroom for
+ * a tab that catches up. Apart from the flipbook's budget and from the words' (JSON) budget.
+ */
+export const MAX_VOICE_BYTES = 2_048
+export const MAX_VOICE_PER_SEC = 60
+/**
  * What one socket may say to the room in words (JSON): this many messages a second for as long as it
  * likes, and this many at once after a silence. A hand on the ribbon is 25 a second, the piñata rope 30,
  * signalling a few more; a tab that wakes up sends a second or two's worth in one go. More than that is

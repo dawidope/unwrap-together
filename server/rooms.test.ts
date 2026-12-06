@@ -3,8 +3,8 @@ import { Rooms, type SocketLike } from './rooms.ts'
 import { MemoryStore } from './store.ts'
 import { sha256Hex } from '../shared/ids.ts'
 import type { GiftRecord } from './gift.ts'
-import type { ServerMsg } from '../shared/protocol.ts'
-import { MAX_FRAMES_PER_SEC, MAX_MSGS_PER_SEC, MAX_MSG_BURST, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
+import { FRAME_ROLE_BYTE, VOICE_MARK, VOICE_ROLE_BYTE, type ServerMsg } from '../shared/protocol.ts'
+import { MAX_FRAMES_PER_SEC, MAX_MSGS_PER_SEC, MAX_MSG_BURST, MAX_RTC_CHARS, MAX_RTC_PER_SEC, MAX_VOICE_BYTES, MAX_VOICE_PER_SEC } from '../shared/rules.ts'
 
 class FakeSocket implements SocketLike {
   sent: (string | Uint8Array)[] = []
@@ -125,6 +125,112 @@ describe('Rooms', () => {
     for (let i = 0; i < 20; i++) giver.emit(new Uint8Array([1]))
     await flush()
     expect(rec.frames()).toHaveLength(1 + MAX_FRAMES_PER_SEC)
+  })
+
+  describe('voice (when the call cannot go device to device)', () => {
+    const VOICE_BYTES: number[] = [VOICE_ROLE_BYTE.giver, VOICE_ROLE_BYTE.recipient]
+    const voice = (s: FakeSocket) => s.frames().filter((f) => VOICE_BYTES.includes(f[0]))
+    const pictures = (s: FakeSocket) => s.frames().filter((f) => !VOICE_BYTES.includes(f[0]))
+    /** A voice chunk as a client sends it: the mark, then `n` μ-law bytes. */
+    const chunk = (n = 640, fill = 0x7f) => {
+      const b = new Uint8Array(1 + n).fill(fill)
+      b[0] = VOICE_MARK
+      return b
+    }
+    const seats = async () => {
+      const g = await makeGift()
+      const giver = await join(g.id, 'g', KEY)
+      const rec = await join(g.id, 'r')
+      const spec = await join(g.id, 's')
+      expect(spec.msgs()[0]).toMatchObject({ you: 'spectator' })
+      return { g, giver, rec, spec }
+    }
+
+    it('goes to the other seat only, its first byte saying whose voice it is', async () => {
+      const { g, giver, rec, spec } = await seats()
+      giver.emit(chunk(640, 0x2a))
+      await flush()
+      expect(voice(rec)).toHaveLength(1)
+      const got = voice(rec)[0]
+      expect(got.byteLength).toBe(641)
+      expect(got[0]).toBe(VOICE_ROLE_BYTE.giver)
+      expect(got.subarray(1).every((b) => b === 0x2a)).toBe(true)
+      expect(pictures(rec)).toHaveLength(0)
+      expect(giver.frames()).toHaveLength(0)
+      expect(spec.frames()).toHaveLength(0)
+
+      rec.emit(chunk(640, 0x11))
+      await flush()
+      expect(voice(giver)).toHaveLength(1)
+      expect(voice(giver)[0][0]).toBe(VOICE_ROLE_BYTE.recipient)
+      expect(voice(giver)[0][1]).toBe(0x11)
+      expect(voice(rec)).toHaveLength(1)
+      expect(spec.frames()).toHaveLength(0)
+      // Not game state, and never kept.
+      expect(await store.getSnapshot(g.id)).not.toHaveProperty('voice')
+    })
+
+    it("a spectator's voice goes nowhere", async () => {
+      const { giver, rec, spec } = await seats()
+      spec.emit(chunk())
+      await flush()
+      expect(giver.frames()).toHaveLength(0)
+      expect(rec.frames()).toHaveLength(0)
+      expect(spec.frames()).toHaveLength(0)
+    })
+
+    it('drops a chunk over the size cap, and a mark with nothing after it', async () => {
+      const { giver, rec } = await seats()
+      giver.emit(chunk(MAX_VOICE_BYTES)) // one byte over, with the mark
+      giver.emit(new Uint8Array([VOICE_MARK]))
+      await flush()
+      expect(rec.frames()).toHaveLength(0)
+      giver.emit(chunk(MAX_VOICE_BYTES - 1))
+      await flush()
+      expect(voice(rec)).toHaveLength(1)
+      expect(voice(rec)[0].byteLength).toBe(MAX_VOICE_BYTES)
+    })
+
+    it('drops chunks over the rate, and comes back the next second', async () => {
+      const { giver, rec } = await seats()
+      for (let i = 0; i < MAX_VOICE_PER_SEC + 25; i++) giver.emit(chunk())
+      await flush()
+      expect(voice(rec)).toHaveLength(MAX_VOICE_PER_SEC)
+      expect(giver.msgs().filter((m) => m.t === 'error')).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(1000)
+      giver.emit(chunk())
+      await flush()
+      expect(voice(rec)).toHaveLength(MAX_VOICE_PER_SEC + 1)
+    })
+
+    it('has its own budget: pictures and words still go through as before', async () => {
+      const { giver, rec } = await seats()
+      // A second of a call on the flipbook: 25 voice chunks and 10 pictures from each side, and the ribbon.
+      for (let i = 0; i < 25; i++) {
+        giver.emit(chunk())
+        rec.emit(chunk())
+        if (i % 5 < 2) {
+          giver.emit(new Uint8Array([0xff, 0xd8, i]))
+          rec.emit(new Uint8Array([0xff, 0xd8, i]))
+        }
+        giver.emitJson({ t: 'pull', amount: 0.5 })
+        await vi.advanceTimersByTimeAsync(40)
+      }
+      expect(voice(rec)).toHaveLength(25)
+      expect(voice(giver)).toHaveLength(25)
+      expect(pictures(rec)).toHaveLength(10)
+      expect(pictures(giver)).toHaveLength(10)
+      expect([...pictures(rec)[0]]).toEqual([FRAME_ROLE_BYTE.giver, 0xff, 0xd8, 0])
+      expect([...pictures(giver)[0]]).toEqual([FRAME_ROLE_BYTE.recipient, 0xff, 0xd8, 0])
+      expect(rec.msgs().filter((m) => m.t === 'pull')).toHaveLength(25)
+      // The picture budget is untouched by a full voice budget, and the other way round.
+      await vi.advanceTimersByTimeAsync(1000)
+      for (let i = 0; i < MAX_VOICE_PER_SEC; i++) giver.emit(chunk())
+      for (let i = 0; i < MAX_FRAMES_PER_SEC; i++) giver.emit(new Uint8Array([0xff, 0xd8, i]))
+      await flush()
+      expect(voice(rec)).toHaveLength(25 + MAX_VOICE_PER_SEC)
+      expect(pictures(rec)).toHaveLength(10 + MAX_FRAMES_PER_SEC)
+    })
   })
 
   it('relays rtc only between the two seats', async () => {

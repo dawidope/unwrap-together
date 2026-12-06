@@ -572,4 +572,64 @@ describe('Rooms robustness', () => {
     await done
     expect(s.closed).toEqual({ code: 1012, reason: 'Server restarting' })
   })
+
+  describe('the reaction clip', () => {
+    /** A piñata gift, burst by both: the room is at the reveal. */
+    async function opened() {
+      const g = await makeGift({ mode: 'pinata' })
+      const giver = await join(g.id, 'g', KEY)
+      const rec = await join(g.id, 'r')
+      await vi.advanceTimersByTimeAsync(3000)
+      for (let i = 0; i < 12; i++) {
+        rec.emitJson({ t: 'swing', hit: true, power: 1 })
+        await vi.advanceTimersByTimeAsync(400)
+      }
+      const last = (s: FakeSocket) => s.msgs().filter((m) => m.t === 'state').at(-1) as Extract<ServerMsg, { t: 'state' }>
+      expect(last(rec).state.phase).toBe('reveal')
+      return { g, giver, rec, last }
+    }
+
+    it('the giver hears "sending" then "sent" from the recipient, and only from the recipient', async () => {
+      const { g, giver, rec, last } = await opened()
+      const watcher = await join(g.id, 'w')
+      expect(watcher.msgs()[0]).toMatchObject({ t: 'welcome', you: 'spectator' })
+      giver.emitJson({ t: 'clip', state: 'sending' })
+      watcher.emitJson({ t: 'clip', state: 'sent' })
+      await flush()
+      expect(last(giver).state.clip).toBe('none')
+      rec.emitJson({ t: 'clip', state: 'sending' })
+      await flush()
+      expect(last(giver).state.clip).toBe('sending')
+      rec.emitJson({ t: 'clip', state: 'bogus' })
+      rec.emitJson({ t: 'clip', state: 'sent' })
+      await flush()
+      expect(last(giver).state.clip).toBe('sent')
+    })
+
+    it('is written to the snapshot, so a giver who comes back to a room loaded afresh is welcomed with it', async () => {
+      const { g, giver, rec } = await opened()
+      rec.emitJson({ t: 'clip', state: 'sending' })
+      rec.emitJson({ t: 'clip', state: 'sent' })
+      await flush()
+      await vi.advanceTimersByTimeAsync(6000) // the next periodic write
+      expect((await store.getSnapshot(g.id))?.clip).toBe('sent')
+      // Everybody leaves and the room is dropped; the next visit loads it from the snapshot.
+      giver.disconnect()
+      rec.disconnect()
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(rooms.roomCount()).toBe(0)
+      const back = await join(g.id, 'g', KEY)
+      expect(back.msgs()[0]).toMatchObject({ t: 'welcome', you: 'giver', state: { phase: 'opened', clip: 'sent' } })
+    })
+
+    it('a recipient whose page closes in mid-send: the giver is told it is not coming', async () => {
+      const { giver, rec, last } = await opened()
+      rec.emitJson({ t: 'clip', state: 'sending' })
+      await flush()
+      expect(last(giver).state.clip).toBe('sending')
+      rec.disconnect()
+      await flush()
+      expect(last(giver).state.clip).toBe('none')
+    })
+  })
 })

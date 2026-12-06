@@ -186,4 +186,56 @@ describe('api', () => {
     expect((await handleApi(json('/api/nope', 'GET'), deps))!.status).toBe(404)
     expect((await handleApi(json('/api/health', 'POST'), deps))!.status).toBe(405)
   })
+
+  describe('the reaction clip upload', () => {
+    const PREFIX = 'data:image/jpeg;base64,'
+    const frame = (chars: number) => PREFIX + 'A'.repeat(chars - PREFIX.length)
+    async function openedGift() {
+      const { store, deps } = setup()
+      const { id, giverKey } = await create(deps)
+      await store.markOpened(id, 'now')
+      const send = (body: unknown) => handleApi(json('/api/reactions/' + id, 'POST', body), deps).then((r) => r!)
+      return { store, deps, id, giverKey, send }
+    }
+
+    it('takes 30 frames of 120,000 characters each, and gives them back whole', async () => {
+      const { deps, id, giverKey, send } = await openedGift()
+      const frames = Array.from({ length: 30 }, () => frame(120_000))
+      expect((await send({ frames })).status).toBe(201)
+      const got = (await handleApi(json(`/api/reactions/${id}?k=${giverKey}`, 'GET'), deps))!
+      expect(((await got.json()) as { frames: string[] }).frames).toEqual(frames)
+    })
+
+    it('refuses a frame of 120,001 characters', async () => {
+      const { store, id, send } = await openedGift()
+      expect((await send({ frames: [frame(120_001)] })).status).toBe(400)
+      expect((await send({ frames: [frame(100), frame(120_001)] })).status).toBe(400)
+      expect(await store.getReaction(id)).toBeNull()
+    })
+
+    it('refuses 31 frames, none, and frames that are not JPEG data URLs', async () => {
+      const { send } = await openedGift()
+      expect((await send({ frames: Array.from({ length: 31 }, () => frame(100)) })).status).toBe(400)
+      expect((await send({ frames: [] })).status).toBe(400)
+      expect((await send({ frames: ['data:image/png;base64,AAAA'] })).status).toBe(400)
+      expect((await send({ frames: [1] })).status).toBe(400)
+      expect((await send({})).status).toBe(400)
+    })
+
+    it('refuses a body over the total (about 3.6 MB) without keeping anything, whatever is in it', async () => {
+      const { store, deps, id } = await openedGift()
+      const post = (body: string, headers: Record<string, string> = {}) =>
+        handleApi(new Request('http://x/api/reactions/' + id, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body }), deps).then((r) => r!)
+      // Legal frames, padded past the total with white space.
+      const padded = JSON.stringify({ frames: [frame(100)] }) + ' '.repeat(3_700_000)
+      expect((await post(padded)).status).toBe(413)
+      // A content-length that already says so is refused unread.
+      expect((await post('{}', { 'content-length': '5000000' })).status).toBe(413)
+      // One huge frame: over the total before it is ever looked at.
+      expect((await post(JSON.stringify({ frames: [frame(4_000_000)] }))).status).toBe(413)
+      expect(await store.getReaction(id)).toBeNull()
+      // A body that is not JSON is still a plain 400.
+      expect((await post('nope')).status).toBe(400)
+    })
+  })
 })

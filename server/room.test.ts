@@ -128,22 +128,25 @@ describe('Room', () => {
     expect(out[0]).toMatchObject({ to: 'all', msg: { t: 'state' } })
   })
 
-  it('pinata bursts at 12 damage with seed hashString(id)', () => {
+  it('pinata bursts at 30 damage with seed hashString(id)', () => {
     const { room, clock } = toOpen({ mode: 'pinata' })
     const spy = vi.fn()
     room.onOpened = spy
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 9; i++) {
       clock.t += 400
       const out = room.handle('R', { t: 'swing', hit: true, power: 1 })
+      expect(types(out)).toEqual(['hit'])
       expect(out[0].msg).toMatchObject({ t: 'hit', damage: 3, total: (i + 1) * 3 })
     }
-    expect(room.state().pinata.damage).toBe(9)
+    expect(room.state().pinata.damage).toBe(27)
+    expect(room.state().phase).toBe('open')
     clock.t += 400
     const out = room.handle('R', { t: 'swing', hit: true, power: 1 })
     expect(types(out)).toEqual(['hit', 'burst', 'state'])
     expect(out[1].msg).toEqual({ t: 'burst', seed: hashString('g1') })
     expect(room.state().phase).toBe('reveal')
-    expect(room.state().pinata.damage).toBe(12)
+    expect(room.state().pinata.damage).toBe(30)
+    expect(room.state().pinata.hits).toBe(10)
     expect(spy).toHaveBeenCalledTimes(1)
   })
 
@@ -228,7 +231,7 @@ describe('Room', () => {
     const s = room.state()
     expect(s.phase).toBe('open')
     expect(s.peeled).toEqual([1, 2])
-    expect(s.pinata).toMatchObject({ damage: 5, hits: 2, hp: 12 })
+    expect(s.pinata).toMatchObject({ damage: 5, hits: 2, hp: 30 })
     expect(room.snapshot()).toEqual({ phase: 'open', peeled: [1, 2], damage: 5, hits: 2, updatedAt: 0 })
     expect(room.dirty).toBe(false)
   })

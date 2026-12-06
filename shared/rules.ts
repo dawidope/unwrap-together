@@ -5,7 +5,8 @@ export const PEEL_REVEAL_RATIO = 0.85
 export const RIBBON_THRESHOLD = 0.8
 export const RIBBON_HOLD_MS = 500
 export const PULL_STALE_MS = 300               // a pull value older than this counts as 0
-export const PINATA_HP = 12
+/** Damage the star takes before it bursts: ten full-power hits (3 each), about a dozen for a mixed hand (see `damageFor`). */
+export const PINATA_HP = 30
 export const SWING_COOLDOWN_MS = 350
 export const PINATA_INTRO_MS = 3000            // 'together' phase length in pinata mode
 export const MAX_FRAME_BYTES = 65_536

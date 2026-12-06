@@ -19,6 +19,8 @@ export function useReactionClip(o: {
   opening: boolean
   /** The gift is in the light. */
   lit: boolean
+  /** Frame width: each frame is a synchronous JPEG encode while the gift opens, so a low-tier phone takes smaller ones. */
+  width: number
 }): { frames: string[] | null; discard(): void } {
   const buffer = useRef<ReactionBuffer>(null)
   buffer.current ??= new ReactionBuffer()
@@ -28,9 +30,9 @@ export function useReactionClip(o: {
   const recording = o.enabled && o.opening && !stopped && o.video !== null
   useEffect(() => {
     if (!recording || !o.video) return
-    const capture = startReactionCapture(o.video, buffer.current!)
+    const capture = startReactionCapture(o.video, buffer.current!, { width: o.width })
     return () => capture.stop()
-  }, [recording, o.video])
+  }, [recording, o.video, o.width])
 
   useEffect(() => {
     if (!o.enabled || !o.lit || stopped) return

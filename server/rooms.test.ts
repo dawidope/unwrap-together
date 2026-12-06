@@ -38,10 +38,10 @@ async function makeGift(over: Partial<GiftRecord> = {}): Promise<GiftRecord> {
   return g
 }
 
-async function join(id: string, clientId: string, giverKey?: string) {
+async function join(id: string, clientId: string, giverKey?: string, remembered?: boolean) {
   const s = new FakeSocket()
   const p = rooms.attach(id, s)
-  s.emitJson({ t: 'hello', clientId, giverKey })
+  s.emitJson({ t: 'hello', clientId, giverKey, remembered })
   await p
   return s
 }
@@ -87,6 +87,16 @@ describe('Rooms', () => {
     expect(s.msgs()[0]).toMatchObject({ t: 'welcome', you: 'recipient' })
     const gv = await join(g.id, 'c2', KEY)
     expect(gv.msgs()[0]).toMatchObject({ t: 'welcome', you: 'giver' })
+  })
+
+  it('a second tab with the remembered giver key is told the giver is elsewhere, and the giver keeps the seat', async () => {
+    const g = await makeGift()
+    const first = await join(g.id, 'tab1', KEY)
+    const second = await join(g.id, 'tab2', KEY, true)
+    expect(second.msgs()[0]).toMatchObject({ t: 'welcome', you: 'spectator', giverElsewhere: true })
+    expect(first.msgs().filter((m: { t: string }) => m.t === 'welcome')).toHaveLength(1)
+    const rec = await join(g.id, 'other-browser')
+    expect(rec.msgs()[0]).toMatchObject({ t: 'welcome', you: 'recipient' })
   })
 
   it("relays frames to the other seat with role byte; spectators' frames dropped", async () => {

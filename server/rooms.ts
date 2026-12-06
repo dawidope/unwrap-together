@@ -137,7 +137,7 @@ export class Rooms {
           const valid = typeof msg.giverKey === 'string' && (await sha256Hex(msg.giverKey)) === e.room.gift.giverKeyHash
           if (closed) { this.scheduleDrop(e); resolve(); return }
           entry = e
-          this.join(e, client, valid)
+          this.join(e, client, valid, msg.remembered === true)
           resolve()
           return
         }
@@ -194,7 +194,7 @@ export class Rooms {
     return p
   }
 
-  private join(entry: Entry, client: Client, giverKeyValid: boolean): void {
+  private join(entry: Entry, client: Client, giverKeyValid: boolean, remembered = false): void {
     if (entry.dropTimer) {
       (this.deps.clearTimeout ?? clearTimeout)(entry.dropTimer)
       entry.dropTimer = null
@@ -207,7 +207,7 @@ export class Rooms {
     for (const c of entry.clients) if (c.clientId !== null) before.set(c, entry.room.roleOf(c.clientId))
     const holders = { giver: entry.room.holder('giver'), recipient: entry.room.holder('recipient') }
     entry.clients.add(client)
-    const { out } = entry.room.join(client.clientId!, giverKeyValid)
+    const { out } = entry.room.join(client.clientId!, giverKeyValid, { remembered })
     this.route(entry, client, out)
     this.syncBot(entry, client)
     // Whoever lost (or changed) a seat is told, with a fresh welcome: otherwise it would go on acting a part the room no longer gives it.

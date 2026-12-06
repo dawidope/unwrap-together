@@ -226,6 +226,28 @@ describe('Room', () => {
     expect(room.state().seats.giver).toBe(true)
   })
 
+  it('a remembered key does not take the giver seat from a connected tab', () => {
+    const { room } = setup()
+    room.join('A', true)
+    const j = room.join('B', true, { remembered: true })
+    expect(j.role).toBe('spectator')
+    expect(room.roleOf('A')).toBe('giver')
+    expect(j.out).toEqual([{ to: 'self', msg: expect.objectContaining({ t: 'welcome', you: 'spectator', giverElsewhere: true }) }])
+  })
+
+  it('a remembered key takes the giver seat when its holder is gone', () => {
+    const { room } = setup()
+    room.join('A', true)
+    room.leave('A')
+    expect(room.join('B', true, { remembered: true }).role).toBe('giver')
+  })
+
+  it('the giver tab itself comes back with a remembered key and keeps its seat', () => {
+    const { room } = setup()
+    room.join('A', true)
+    expect(room.join('A', true, { remembered: true }).role).toBe('giver')
+  })
+
   it('third client is spectator and cannot act', () => {
     const { room } = toOpen({})
     room.join('X', false)

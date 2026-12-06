@@ -38,7 +38,11 @@ export interface RtcCandidate {
 export type TailPoint = [number, number, number]
 
 export type ClientMsg =
-  | { t: 'hello'; clientId: string; giverKey?: string }
+  /**
+   * `remembered`: the key is one this device kept from wrapping the gift, not one that came in a link.
+   * Such a visit does not take the giver's seat from another tab that holds it (see `giverElsewhere`).
+   */
+  | { t: 'hello'; clientId: string; giverKey?: string; remembered?: boolean }
   // box, both roles. `p` is where the end of your tail is while you hold it, in the box's own space
   // (the same on every screen); left out when you let go, and by clients that do not know of it.
   | { t: 'pull'; amount: number; p?: TailPoint }
@@ -50,7 +54,8 @@ export type ClientMsg =
   | { t: 'rtc'; data: RtcSignal }                  // WebRTC signalling, relayed to the other seat only
 
 export type ServerMsg =
-  | { t: 'welcome'; you: Role; state: RoomState; gift: GiftPublic }
+  /** `giverElsewhere`: this visit had the giver's key, but another tab holds the giver's seat right now. */
+  | { t: 'welcome'; you: Role; state: RoomState; gift: GiftPublic; giverElsewhere?: true }
   | { t: 'state'; state: RoomState }
   | { t: 'pull'; role: Role; amount: number; p?: TailPoint }
   | { t: 'peel'; tiles: number[] }

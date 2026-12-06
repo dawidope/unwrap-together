@@ -51,6 +51,22 @@ describe('connectRoom', () => {
     expect(typeof hello.clientId).toBe('string')
   })
 
+  it('says when the giver key is only remembered, and stores the giverElsewhere answer', () => {
+    connect({ giverKey: 'k', remembered: true })
+    last().open()
+    expect(JSON.parse(last().sent[0] as string).remembered).toBe(true)
+    last().serverSend({ ...welcome, you: 'spectator', giverElsewhere: true })
+    expect(useRoom.getState()).toMatchObject({ status: 'open', you: 'spectator', giverElsewhere: true })
+    last().serverSend(welcome)
+    expect(useRoom.getState().giverElsewhere).toBe(false)
+  })
+
+  it('a key from a link is not marked remembered', () => {
+    connect({ giverKey: 'k' })
+    last().open()
+    expect(JSON.parse(last().sent[0] as string).remembered).toBeUndefined()
+  })
+
   it('backoff doubles to 4s', () => {
     connect()
     const delays = [250, 500, 1000, 2000, 4000, 4000]

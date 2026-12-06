@@ -1,8 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { clientId, giverKeyFor, rememberGiverKey, resolveSeat } from '../net/identity'
 import { useRoom } from '../net/store'
 import { GiftLive } from './gift/GiftLive'
+import { GiverElsewhere } from './gift/GiverElsewhere'
 import { useGiftRoom } from './gift/useGiftRoom'
 import NotFound from './NotFound'
 
@@ -26,8 +27,11 @@ function GiftVisit({ id, urlKey, asRecipient, demo }: { id: string; urlKey: stri
     return { giverKey, clientId: clientId(sessionStorage, clientIdVariant) }
   }, [id, urlKey, asRecipient])
   const { giverKey } = seat
-  const line = useGiftRoom(id, giverKey, seat.clientId)
-  const { status, you, gift, room, error } = useRoom()
+  // A key this device only remembers (none in the link) gives way to a tab that already holds the
+  // giver's seat. Decided once per visit: the key leaving the address bar must not redial the room.
+  const [remembered, setRemembered] = useState(() => !urlKey && !asRecipient && giverKey !== undefined)
+  const line = useGiftRoom(id, giverKey, seat.clientId, remembered && !asRecipient)
+  const { status, you, gift, room, error, giverElsewhere } = useRoom()
   // The store is shared: until our own welcome is in, what it holds may be the last gift's.
   const here = gift?.id === id && room?.giftId === id
   const navigate = useNavigate()
@@ -58,6 +62,15 @@ function GiftVisit({ id, urlKey, asRecipient, demo }: { id: string; urlKey: stri
       <main className="ut ut-gift ut-gift-wait" aria-busy="true">
         <p role="status">{status === 'closed' ? 'Reconnecting…' : 'Finding your gift…'}</p>
       </main>
+    )
+  }
+  if (giverElsewhere && you === 'spectator') {
+    return (
+      <GiverElsewhere
+        to={gift.to}
+        onRecipient={() => navigate({ pathname: `/g/${id}`, search: '?as=recipient' }, { replace: true })}
+        onGiver={() => setRemembered(false)}
+      />
     )
   }
   return <GiftLive line={line} giverKey={giverKey} you={you} gift={gift} room={room} online={status === 'open'} demoRun={demo} />

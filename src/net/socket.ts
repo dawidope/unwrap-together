@@ -26,6 +26,8 @@ export function connectRoom(o: {
   giverKey?: string
   /** The id to say hello with; the tab's own by default. */
   clientId?: string
+  /** The giver key is one this device remembers, not one from the link (see the hello message). */
+  remembered?: boolean
   wsBase?: string
   WebSocketImpl?: typeof WebSocket
 }): RoomConnection {
@@ -57,7 +59,7 @@ export function connectRoom(o: {
     }, WELCOME_TIMEOUT_MS)
     sock.onopen = () => {
       if (ws !== sock) return
-      sock.send(JSON.stringify({ t: 'hello', clientId: o.clientId ?? clientId(), giverKey: o.giverKey } satisfies ClientMsg))
+      sock.send(JSON.stringify({ t: 'hello', clientId: o.clientId ?? clientId(), giverKey: o.giverKey, remembered: o.remembered || undefined } satisfies ClientMsg))
     }
     sock.onmessage = (ev: MessageEvent) => {
       if (ws !== sock) return
@@ -130,7 +132,7 @@ export function connectRoom(o: {
         backoff = BACKOFF_START
         clearTimeout(welcomeTimer)
         retireOld()
-        useRoom.setState({ status: 'open', you: m.you, room: m.state, gift: m.gift, error: undefined })
+        useRoom.setState({ status: 'open', you: m.you, room: m.state, gift: m.gift, error: undefined, giverElsewhere: m.giverElsewhere === true })
         break
       case 'state':
         useRoom.setState({ room: m.state })

@@ -87,8 +87,15 @@ export class Room {
     return { t: 'welcome', you: this.roleOf(clientId), state: this.state(), gift: toPublic(this.gift) }
   }
 
-  join(clientId: string, giverKeyValid: boolean): { role: Role; out: Outgoing[] } {
+  join(clientId: string, giverKeyValid: boolean, o: { remembered?: boolean } = {}): { role: Role; out: Outgoing[] } {
     const role: SeatRole = giverKeyValid ? 'giver' : 'recipient'
+    const giver = this.seats.giver
+    if (role === 'giver' && o.remembered && giver.connected && giver.clientId !== clientId) {
+      // A second tab on the giver's own device (it only remembers the key): it would leave the
+      // recipient's seat empty and push the giver's tab out. It waits to be told which side it is.
+      this.connected.add(clientId)
+      return { role: 'spectator', out: [{ to: 'self', msg: { t: 'welcome', you: 'spectator', state: this.state(), gift: toPublic(this.gift), giverElsewhere: true } }] }
+    }
     const held = this.seats.recipient
     if (role === 'recipient' && this.phase !== 'lobby' && held.connected && held.clientId !== clientId) {
       // opening already started: later guests only watch

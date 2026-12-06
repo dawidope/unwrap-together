@@ -8,14 +8,14 @@ import { useRoom } from '../../net/store'
 export type RoomLine = Pick<RoomConnection, 'send' | 'sendFrame' | 'buffered'>
 
 /** The store outlives pages: every visit starts from nothing, not from the last gift. */
-const EMPTY = { status: 'connecting', you: 'spectator', gift: undefined, room: undefined, error: undefined } as const
+const EMPTY = { status: 'connecting', you: 'spectator', gift: undefined, room: undefined, error: undefined, giverElsewhere: undefined } as const
 
 /**
  * Joins the gift's room for as long as the page is up and leaves it on the way
  * out. The returned line is the same object for the whole visit, so anything
  * may hold on to it (the camera does).
  */
-export function useGiftRoom(giftId: string, giverKey: string | undefined, clientId?: string): RoomLine {
+export function useGiftRoom(giftId: string, giverKey: string | undefined, clientId?: string, remembered = false): RoomLine {
   const conn = useRef<RoomConnection | null>(null)
   // Before the first paint, so the last gift's room (or its error) is never shown for this one.
   useLayoutEffect(() => {
@@ -29,7 +29,7 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined, client
     useRoom.setState(EMPTY)
     // From the first word of the room, keep what the other side says to the call until the call listens.
     const release = holdSignals()
-    const c = connectRoom({ giftId, giverKey, clientId })
+    const c = connectRoom({ giftId, giverKey, clientId, remembered })
     conn.current = c
     // A page put aside (back, a link, the app switcher on some phones) may be kept whole, socket and
     // all, and the room would go on thinking we are here. Leave when hidden for good; rejoin if shown again.
@@ -44,7 +44,7 @@ export function useGiftRoom(giftId: string, giverKey: string | undefined, client
       release()
       if (conn.current === c) conn.current = null
     }
-  }, [giftId, giverKey, clientId, returns])
+  }, [giftId, giverKey, clientId, remembered, returns])
 
   return useMemo<RoomLine>(
     () => ({

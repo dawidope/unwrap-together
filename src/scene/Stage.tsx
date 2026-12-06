@@ -26,7 +26,7 @@ import { DevelopEffect } from './DevelopEffect'
 import { Festive, festiveOff } from './festive/Festive'
 import { GroundShadow, NO_SHADOW_LAYER } from './GroundShadow'
 import { getQualityTier, tierSettings, type Tier } from './quality'
-import { sceneTheme, type SetId } from './theme'
+import { reservedFor, sceneTheme, type SetId } from './theme'
 import { useEased } from './useEased'
 
 export { FLOOR_Y, NO_SHADOW_LAYER } from './GroundShadow'
@@ -118,6 +118,9 @@ export function Stage(p: {
   // The page's own layers follow the render budget too (see theme.css, `[data-tier=low]`).
   useLayoutEffect(() => {
     document.documentElement.dataset.tier = tier
+    return () => {
+      delete document.documentElement.dataset.tier
+    }
   }, [tier])
 
   const first = useRef({ set: p.set, dim: p.dim })
@@ -287,7 +290,7 @@ export interface Framing {
  * the middle of the band between the header (top 150 px) and the caption strip (bottom 230 px).
  */
 export function centred(width: number, height: number): Framing {
-  const { top, bottom } = sceneTheme.reserved
+  const { top, bottom } = reservedFor(height)
   if (height <= width) return { x: 0.5, y: 0.5, tall: 0.6, wide: 0.9 }
   return {
     x: 0.5,

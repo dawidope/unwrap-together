@@ -159,3 +159,13 @@ export function studioAlbedo(hex: string, exposure: number, gloss = 0): Color {
   )
   return Math.max(albedo.r, albedo.g, albedo.b) > 1 ? new Color(hex) : albedo
 }
+
+/**
+ * The bands of `sceneTheme.reserved` on a canvas `height` px tall. On a short phone the page's
+ * header and cue tag are more compact (see theme.css, max-height 700 px), so the bands give way in
+ * step and the subject keeps a band of its own.
+ */
+export function reservedFor(height: number): { top: number; bottom: number } {
+  const { top, bottom } = sceneTheme.reserved
+  return { top: Math.min(top, Math.round(height * 0.22)), bottom: Math.min(bottom, Math.round(height * 0.4)) }
+}

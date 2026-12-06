@@ -1,4 +1,4 @@
-import { sceneTheme } from './theme'
+import { reservedFor, sceneTheme } from './theme'
 
 /** The Stage's lens and camera height (`Stage.tsx`): a 26° lens looking 15° down. */
 const HALF_FOV = Math.tan((13 * Math.PI) / 180)
@@ -44,7 +44,7 @@ export function slipFront(height: number): number {
  */
 export function polaroidView(o: { width: number; height: number; printHeight: number; slipFront: number }): View {
   const { width, height } = o
-  const { top, bottom } = sceneTheme.reserved
+  const { top, bottom } = reservedFor(height)
   const phone = height > width
   const band = phone ? Math.min(0.6, Math.max(0.35, (height - top - bottom) / height)) : 0.6
   const fit = (share: number) => sceneTheme.subjectRadius / Math.sin(Math.atan(HALF_FOV * share))

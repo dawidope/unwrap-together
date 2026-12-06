@@ -128,13 +128,10 @@ export function GiftLive(p: {
   // The browser's own bar follows the sheet: darker while the lights are down.
   const lightsDown = stage.dim > 0.5
   useEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (!meta) return
-    const before = meta.content
-    meta.content = lightsDown ? '#12291F' : '#1F4A3A'
-    return () => {
-      meta.content = before
-    }
+    const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')]
+    const before = metas.map((m) => m.content)
+    metas.forEach((m) => (m.content = lightsDown ? '#12291F' : '#1F4A3A'))
+    return () => metas.forEach((m, i) => (m.content = before[i]))
   }, [lightsDown])
 
   // The chime: the other one has just come in.

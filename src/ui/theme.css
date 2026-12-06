@@ -507,6 +507,54 @@ button.ut-cam{cursor:pointer}
   .ut-gift:has(.ut-ropeline) .ut-face-them.ut-big .ut-face-win{right:0}
   .ut-gift:has(.ut-faces) .ut-ropeline{top:max(22%,350px)}
 }
+/* A short phone held upright: the cue says less, so the gift keeps its band (see `reservedFor`). */
+@media (max-height:700px) and (orientation:portrait){
+  .ut-hud-title{font-size:32px}
+  .ut-hud-title.ut-hud-wait{font-size:22px}
+  .ut-hud .ut-sub{display:none}
+  .ut-wait{font-size:24px}
+  .ut-lobby-send{grid-template-columns:76px 1fr}
+  .ut-qrcode{width:76px;height:76px}
+  .ut-opened{font-size:20px;margin-bottom:8px}
+  .ut-back{margin-top:8px}
+  .ut-ropeline{bottom:calc(272px + var(--safe-b))}
+  .ut-ropeline small{display:none}
+}
+/* A phone on its side: the cue is a narrow tag in the bottom left corner, clear of the host's pill
+   in the bottom right, and the header is one row. */
+@media (orientation:landscape) and (max-width:899.98px){
+  .ut-gift-ui{padding:2px calc(14px + var(--safe-r)) 0 calc(14px + var(--safe-l))}
+  .ut-gift-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px) auto;align-items:center;gap:12px}
+  .ut-cam .ut-wide,.ut-stars+.ut-gauge-cap span:first-child{display:none}
+  .ut-gift-bar{display:contents}
+  .ut-slate{order:1;font-size:15px}
+  .ut-gift-top>:not(.ut-gift-bar){order:2}
+  .ut-gift-tools{order:3;justify-self:end}
+  .ut-pair-cap,.ut-call-note{display:none}
+  .ut-chip,.ut-pair .ut-elf{width:38px!important;height:38px!important;font-size:17px}
+  .ut-pair.ut-faces{--face-you:40px;--face-them:40px}
+  .ut-gift-top.ut-off .ut-line.ut-keep{transform:none}
+  .ut-lobby,.ut-hud-wrap{max-width:max(230px,36%)}
+  .ut-reveal{max-width:252px}
+  .ut .ut-reacts button{width:40px;height:40px;font-size:20px}
+  .ut-back small{display:none}
+  .ut-cue{--tag-b:calc(12px + var(--safe-b));--tag-top:28px}
+  .ut-roles,.ut-hud .ut-sub,.ut-lobby .ut-foot span+span,.ut-demo-clip{display:none}
+  .ut-hud-title{font-size:28px}
+  .ut-hud-title.ut-hud-wait{font-size:20px}
+  .ut-wait{font-size:22px}
+  .ut-lobby-send{grid-template-columns:64px 1fr;gap:8px}
+  .ut-qrcode{width:64px;height:64px}
+  .ut-lobby-send .ut-btn{font-size:15px;padding:0 10px}
+  .ut-opened{font-size:19px;margin-bottom:6px}
+  .ut-reacts{gap:3px}
+  .ut-back{margin-top:8px;min-height:48px}
+  .ut-assist{margin-bottom:4px}
+  .ut-hint span{display:none}
+  .ut-ropeline,.ut-gift:has(.ut-faces) .ut-ropeline{top:calc(64px + var(--safe-t));bottom:calc(76px + var(--safe-b))}
+  .ut-ropeline small{display:none}
+  .ut-toast{top:calc(56px + var(--safe-t))}
+}
 @keyframes dot{0%,20%{opacity:.15}50%{opacity:1}100%{opacity:.15}}
 @keyframes rise{0%{transform:translateY(14px) scale(.7);opacity:0}20%{opacity:1}100%{transform:translateY(-150px) scale(1.15);opacity:0}}
 @keyframes stampIn{from{transform:rotate(var(--r,0deg)) scale(1.7);opacity:0}to{transform:rotate(var(--r,0deg)) scale(1);opacity:1}}

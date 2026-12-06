@@ -47,7 +47,7 @@ Server code runs un-bundled under Node type stripping in `netlify dev`: relative
 - Never connect Git / continuous deployment. No `netlify init`.
 - Drafts (`netlify deploy --build`, no `--prod`) are for testing fixes.
 
-**Production deploys used: 3 (last 2026-12-06)**
+**Production deploys used: 4 (last 2026-12-06)**
 
 ## Phone testing
 

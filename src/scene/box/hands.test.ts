@@ -1,5 +1,6 @@
 import { Group, PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
+import { GIVER_TAIL_REST } from '../../../shared/boxRig'
 import type { TailPoint } from '../../../shared/protocol'
 import { LOOKS } from '../../looks'
 import { createHands } from './hands'
@@ -75,6 +76,39 @@ describe('hands on the ribbon', () => {
     for (let i = 0; i < 30; i++) {
       s.frame()
       expect(s.ribbon.chains[0].pinStart).toBe(false)
+    }
+  })
+
+  it('after a hand that said where it was has let go, one that cannot say is shown pulling straight out again', () => {
+    const s = scene()
+    const end = new Vector3()
+    const home = s.ribbon.end(0, new Vector3()).clone()
+    for (let i = 0; i < 30; i++) {
+      if (i % 2.4 < 1) s.hands.receive('giver', 0.5, s.time(), 'recipient', [-1.2, 0.35, 0.7])
+      s.frame()
+    }
+    s.hands.receive('giver', 0, s.time(), 'recipient')
+    for (let i = 0; i < 120; i++) s.frame()
+    expect(s.ribbon.chains[0].pinStart).toBe(false)
+    // The giver's seat is taken by an older client: amounts only.
+    for (let i = 0; i < 60; i++) {
+      if (i % 6 === 0) s.hands.receive('giver', 0.9, s.time(), 'recipient')
+      s.frame()
+    }
+    expect(s.ribbon.chains[0].pinStart).toBe(true)
+    expect(s.ribbon.end(0, end).distanceTo(home)).toBeGreaterThan(0.3)
+    // And when that one lets go, its end is dropped at once too.
+    s.hands.receive('giver', 0, s.time(), 'recipient')
+    s.frame()
+    expect(s.ribbon.chains[0].pinStart).toBe(false)
+  })
+
+  it("the elf takes the giver's tail from where it hangs", () => {
+    // The elf's hand starts from a point written down in shared/boxRig.ts; the tail's drape is worked out by
+    // the simulation. If the drape changes and the point does not, the elf's tail would jump when it takes it.
+    for (const low of [false, true]) {
+      const end = createRibbon(LOOKS['bone-cinnabar'], low).end(0, new Vector3())
+      expect(end.distanceTo(new Vector3(...GIVER_TAIL_REST))).toBeLessThan(0.03)
     }
   })
 

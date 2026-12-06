@@ -1,3 +1,4 @@
+import { GIVER_TAIL_REST } from '../shared/boxRig.ts'
 import type { ClientMsg, Mode, RoomState, TailPoint } from '../shared/protocol.ts'
 
 const ROPE_X = { amp: 0.35, periodMs: 3200 }
@@ -10,7 +11,7 @@ const ELF_PULL = 0.95
  * tail hangs (the left one, over the box's -x face) out and down in front of
  * that face, to where a person who pulled that hard would have it.
  */
-const HAND = { from: [-0.69, 0.62, 0.28], to: [-1.25, 0.3, 0.66], outMs: 900 }
+const HAND = { from: GIVER_TAIL_REST, to: [-1.25, 0.3, 0.66], outMs: 900 }
 
 /** Demo giver: sways the piñata rope, or helps pull the ribbon once the recipient does. */
 export class ElfBot {

@@ -109,11 +109,14 @@ export function createHands(ribbon: RibbonRig, rings: Rings) {
       their.amount = clamp01(amount)
       their.at = now
       if (p) {
-        // They say where their hand is. From now on it is never guessed at: not when their word is late,
-        // and not when they let go (a pull with no position), while what they pulled still fades from the bow.
+        // They say where their hand is. While they hold on it is never guessed at, however late their word is.
         their.placed = true
         their.track.push(now, p[0], p[1], p[2])
-      } else their.track.clear()
+      } else {
+        their.track.clear()
+        // Let go. Whoever takes that end next may be a client that cannot say where its hand is.
+        if (their.amount === 0) their.placed = false
+      }
     },
     /**
      * One frame while the ribbon is tied: moves both ends and both rings, sends
@@ -151,8 +154,9 @@ export function createHands(ribbon: RibbonRig, rings: Rings) {
           // whether or not they are pulling yet.
           ribbon.hold(tail, a3.x, a3.y, a3.z, their.shown)
           if (theirs < 0 || their.shown >= s.their[theirs].shown) theirs = tail
-        } else if (!their.placed && their.shown > 0.015) {
+        } else if (!their.placed && their.amount > 0 && their.shown > 0.015) {
           // No word of where their hand is (an older client): it pulls straight out, as far as it pulls hard.
+          // Only while it pulls: once it has let go, what it pulled fades from the bow but holds nothing.
           a3.setFromMatrixColumn(view.camera.matrixWorld, 0).multiplyScalar(tail === 0 ? -0.5 : 0.5)
           b3.setFromMatrixColumn(view.camera.matrixWorld, 1).multiplyScalar(-0.866)
           a3.add(b3).multiplyScalar(THEIR_REST + their.shown * PULL_REACH).add(knot)

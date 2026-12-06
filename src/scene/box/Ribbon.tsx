@@ -14,6 +14,8 @@ import type { Look } from '../../looks'
 import { FLOOR_Y } from '../GroundShadow'
 import { noiseGlsl, patchStandard } from '../pinata/glsl'
 import { studioAlbedo } from '../theme'
+import { DRAPE } from '../../../shared/drapeData'
+import { FLOOR, PAYOUT, RELEASE_FEED, SHAPE, TAIL_LENGTH, WIDTH, liftTails, tailDetail, tailWorld } from './drape'
 import { BOX_YAW, HULL } from './layout'
 import {
   boxDistance,
@@ -27,39 +29,21 @@ import {
   push,
   splineRows,
   transportFrames,
-  type BoxShape,
   type Chain,
 } from './ribbonSim'
 
-const WIDTH = 0.15
 const HALF = HULL.w / 2
-/** The paper, as the ribbon feels it: its edges are a little round, so the band wraps them instead of creasing. */
-const SHAPE: BoxShape = { half: HALF, top: HULL.h, radius: 0.02 }
-/** How far off the paper the loose ribbon's points stay, and the least any part of its band does. */
-const SKIN = 0.014
+/** The least any part of a tail's band is off the paper (its points stay `SKIN` off). */
 const SKIN_BAND = 0.011
-/** Half the width of a tail: what the simulation keeps clear of an edge the tail runs along. */
-const BAND = (WIDTH / 2) * 0.94
 /** The two bands tied round the box lie closer, one over the other where they cross. */
 const WRAP_SKIN = [0.006, 0.006, 0.009, 0.009]
 /** The radius the tied bands take the edges of the box with. */
 const WRAP_RADIUS = 0.018
-/** Where the loose ribbon comes to rest on the floor, and the least height of any part of its band. */
-const FLOOR = FLOOR_Y + 0.007
+/** The least height of any part of the fallen ribbon's band. */
 const FLOOR_BAND = FLOOR_Y + 0.003
-/** Each point of the fallen ribbon rests this much higher than the last, so it can lie across itself. */
-const FLOOR_LIFT = 0.00022
 
 /** Height of the middle of the knot, in the box's own space. */
 export const KNOT_Y = HULL.h + 0.052
-/** Height at which the tails come out from under the knot. */
-const ANCHOR_Y = HULL.h + 0.034
-/** A tail, from the knot to its end, while nobody pulls. */
-const TAIL_LENGTH = 1.2
-/** Ribbon a full pull draws out of a loop; a pull of 1 moves the hand as far (`PULL_REACH` in hands). */
-const PAYOUT = 0.5
-/** Ribbon each half gets when the knot gives: what was left in its loop and round the box. */
-const RELEASE_FEED = 0.8
 /**
  * A loop of the bow: how far out it reaches and how high it stands; how far it lies back from the camera,
  * rises away from the knot, and swings round towards the camera, so that one looks into it.
@@ -157,70 +141,6 @@ function ribbonMaterial(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low: boolea
   })
 }
 
-type Drape = { n: number; p: Float32Array }
-const drapes: { [tier: string]: Drape[] } = {}
-// A hot reload may have changed how the drape is worked out: forget the old one.
-import.meta.hot?.dispose(() => {
-  for (const key of Object.keys(drapes)) delete drapes[key]
-})
-
-/** Where the two halves of the fallen ribbon rest on the floor: it climbs a hair from one end to the other. */
-function liftTails(tails: Chain[], cap: number): void {
-  tails[0].lift = FLOOR_LIFT
-  tails[1].base = 2 * cap * FLOOR_LIFT
-  tails[1].lift = -FLOOR_LIFT
-}
-
-/**
- * The two tails as they hang at rest: laid out straight from the knot and
- * left to fall over the edges of the box until they are still, in the same
- * world the live tails are in. It is the same for every look, so it is
- * worked out once for each tier and kept: mounting a box, or changing its
- * look, does not run the simulation.
- */
-function drapeOf(low: boolean, seg: number, cap: number): Drape[] {
-  const key = low ? 'low' : 'high'
-  if (drapes[key]) return drapes[key]
-  const tails: Chain[] = []
-  // They fall over the two sides that face the camera, between the bands and the front corner.
-  for (const [dx, dz] of [[-0.92, 0.38], [-0.38, 0.92]]) {
-    const l = Math.hypot(dx, dz)
-    const count = Math.round(TAIL_LENGTH / seg) + 1
-    const points: number[] = []
-    for (let j = 0; j < count; j++) {
-      const d = TAIL_LENGTH * (1 - j / (count - 1))
-      points.push((dx / l) * d, ANCHOR_Y + d * 0.02, (dz / l) * d)
-    }
-    const tail = createChain(points, count, seg)
-    tail.rest.fill(seg, 0, count - 1)
-    tail.pinEnd = true
-    tails.push(tail)
-  }
-  liftTails(tails, cap)
-  const sim = createSim(tails, { box: SHAPE, skin: SKIN, floor: FLOOR, rough: 1, band: BAND })
-  // First in thick air, so they fall into place without swinging; then as the live tails are. Each until nothing
-  // has moved for a quarter of a second, or a hundred frames have gone: mounting the first box must not
-  // hitch. What is left of the settling after that (a few millimetres of slow creep where the tail lies over the
-  // edge) the live tails do themselves, and the drape is taken from them again once they lie still (`update`).
-  const seen = tails.map((tail) => tail.p.slice())
-  for (let round = 0; round < 2; round++) {
-    for (const tail of tails) tail.keep = round ? 0.985 : 0.93
-    for (let i = 1; i <= 100; i++) {
-      // (Reeled as the live tails are, to the last hair of their length.)
-      for (const tail of tails) feed(tail, TAIL_LENGTH - chainLength(tail))
-      sim.step(1 / 60)
-      if (i % 15) continue
-      let moved = 0
-      tails.forEach((tail, t) => {
-        for (let j = 0; j < tail.n * 3; j++) moved = Math.max(moved, Math.abs(tail.p[j] - seen[t][j]))
-        seen[t].set(tail.p)
-      })
-      if (i >= 60 && moved < 2e-5) break
-    }
-  }
-  return (drapes[key] = tails.map((tail) => ({ n: tail.n, p: tail.p.slice(0, tail.n * 3) })))
-}
-
 /**
  * The ribbon: two bands tied round the box, a bow of two loops and a knot on
  * top, and two loose tails. One mesh, one flat band throughout; its points
@@ -237,16 +157,17 @@ function drapeOf(low: boolean, seg: number, cap: number): Drape[] {
  * satin is a plain glossy material without the sheen layer.
  */
 export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = false): RibbonRig {
-  // A tail at rest is 24 points on the high tier, 17 on the low; it grows as ribbon is fed into it.
-  const detail = low ? { seg: TAIL_LENGTH / 16, sub: 2, loop: 15, knot: 9, arc: 4 } : { seg: TAIL_LENGTH / 23, sub: 3, loop: 27, knot: 13, arc: 6 }
+  // (A tail at rest is 24 points on the high tier, 17 on the low; it grows as ribbon is fed into it.)
+  const detail = { seg: tailDetail(low).seg, ...(low ? { sub: 2, loop: 15, knot: 9, arc: 4 } : { sub: 3, loop: 27, knot: 13, arc: 6 }) }
 
   // The width of the bow runs across the screen; "front" is towards the camera.
   const right = new Vector3(1, 0, 0).applyAxisAngle(Y, -BOX_YAW)
   const front = new Vector3(0, 0, 1).applyAxisAngle(Y, -BOX_YAW)
 
-  const cap = Math.ceil((TAIL_LENGTH + PAYOUT + RELEASE_FEED) / detail.seg) + 4
-  // How the tails are draped: where they start, and what a tail that was pulled about and let go finds its way back to.
-  const draped = drapeOf(low, detail.seg, cap)
+  const { cap } = tailDetail(low)
+  // How the tails are draped: where they start, and what a tail that was pulled about and let go finds its way
+  // back to. Baked (`shared/drapeData.ts`): a box is mounted, and its look changed, without running the simulation.
+  const draped = DRAPE[low ? 'low' : 'high'].map((points) => ({ n: points.length / 3, p: Float32Array.from(points) }))
   const tails = draped.map((drape) => {
     const tail = createChain(Array.from(drape.p), cap, detail.seg)
     // (Its segments are of the one length, whatever the settled points measure to the last hair.)
@@ -255,7 +176,7 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     return tail
   })
   liftTails(tails, cap)
-  const world = { box: SHAPE, skin: SKIN, floor: FLOOR, rough: 1, band: BAND }
+  const world = tailWorld()
   const sim = createSim(tails, world)
   /** Where each tail's points were a frame ago. */
   const seen = tails.map((tail) => tail.p.slice())
@@ -360,7 +281,6 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     homing: [false, false],
     calm: [0, 0],
     landing: [false, false],
-    lain: [0, 0],
     /** 0..1 over the first moments of a hold: the end goes to the hand, it does not jump there. */
     grip: [0, 0],
     pull: [0, 0],
@@ -517,6 +437,8 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
     let far = 1
     let axis = 0
     for (let r = 0; r < rows; r++) {
+      // Nearest an edge of the box, and well round it (the way out of the box leads between two faces, not
+      // straight out of one): the ribbon is going over that edge here.
       const d = boxDistance(SHAPE, centre[r * 3], centre[r * 3 + 1], centre[r * 3 + 2], grad)
       const g0 = Math.abs(grad[0])
       const g1 = Math.abs(grad[1])
@@ -608,15 +530,11 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
         z += grad[2] * (SKIN_BAND - d)
         d = SKIN_BAND
       }
-      const g0 = Math.abs(grad[0])
-      const g1 = Math.abs(grad[1])
-      const g2 = Math.abs(grad[2])
-      const least = Math.min(g0, g1, g2)
-      if (d < 0.06 && least < 0.02 && g0 + g1 + g2 - least > 1.2) {
-        // Nearest an edge, and well round it: that edge is the fold.
-        edge[0] = g0 === least ? 1 : 0
-        edge[1] = g0 !== least && g1 === least ? 1 : 0
-        edge[2] = g0 !== least && g1 !== least ? 1 : 0
+      if (foldFar[r] === 0) {
+        // On its way over an edge (found above): that edge is the fold.
+        edge[0] = foldAxis[r] === 1 ? 1 : 0
+        edge[1] = foldAxis[r] === 2 ? 1 : 0
+        edge[2] = foldAxis[r] === 3 ? 1 : 0
         folded = FOLD_REACH
       }
       const onBox = 1 - smooth(0.019, 0.034, d)
@@ -801,13 +719,6 @@ export function createRibbon(look: Pick<Look, 'ribbon' | 'ribbonFinish'>, low = 
                 const gain = Math.min(400, 5 / (Math.sqrt(hx * hx + hy * hy + hz * hz) || 1))
                 push(tail, j, hx * gain, hy * gain, hz * gain, dt)
               }
-            }
-            // A tail that has lain still for three seconds, about where it is draped, is the drape: the last
-            // of its settling is kept (for this box and the next), so "home" is a pose it truly stays in.
-            state.lain[i] = !state.homing[i] && state.calm[i] > 0 ? state.lain[i] + dt : 0
-            if (state.lain[i] > 3 && astray > 0.0005 && astray < 0.012 && tail.n === home.n) {
-              home.p.set(tail.p.subarray(0, home.n * 3))
-              state.lain[i] = 0
             }
           } else state.homing[i] = state.landing[i] = false
           tail.grip = state.held[i] || state.homing[i] ? 0 : 1

@@ -180,9 +180,97 @@ describe('chain', () => {
       onFaces++
       // ...the whole width of the band is on one face: the chain is at least half a band from the upright edge.
       const fromEdge = Math.max(SHAPE.half - Math.abs(x), SHAPE.half - Math.abs(z))
-      expect(fromEdge).toBeGreaterThan(band - 0.012)
+      expect(fromEdge).toBeGreaterThan(band - 0.005)
     }
-    expect(onFaces).toBeGreaterThan(3)
+    expect(onFaces).toBeGreaterThanOrEqual(6)
+  })
+
+  /** A chain from the middle of the top, over the -x edge of the top, tight to a hand that does not move. */
+  function overTheEdge(hand: [number, number, number], segments: number, band: number, frames = 240) {
+    const points: number[] = []
+    for (let i = 0; i <= segments; i++) points.push(-(segments - i) * SEG, 1.03, 0)
+    const c = createChain(points, segments + 1, SEG)
+    c.pinEnd = c.pinStart = true
+    c.grip = 0
+    const sim = createSim([c], { ...WORLD, band })
+    for (let frame = 0; frame < frames; frame++) {
+      const u = Math.min(1, frame / 60)
+      place(c, 0, -1.05 + (hand[0] + 1.05) * u, 1.03 + (hand[1] - 1.03) * u, hand[2] * u)
+      sim.step(1 / 60)
+    }
+    return { c, sim }
+  }
+
+  it('a band that goes over an edge does so clear of the corner at its end', () => {
+    // The hand is just below a corner of the top: the shortest way to it from the middle of the top is over
+    // an edge of the top a few centimetres from that corner. Half the band would hang over the corner there.
+    // With the band's width known, it goes over further along the edge.
+    const band = 0.07
+    const inner = SHAPE.half - SHAPE.radius
+    const grad = new Float32Array(3)
+    const nearest = (b: number) => {
+      const { c } = overTheEdge([-0.62, 0.93, 0.6], 18, b)
+      // Where the ribbon is on its way over an edge of the top (past the side face and past the top, or nearly,
+      // and in touch with the box): how near the corner, along the edge. Taken anywhere along its segments.
+      let most = -1
+      for (let i = 0; i < c.n - 1; i++) {
+        for (let part = 0; part <= 8; part++) {
+          const at = [0, 1, 2].map((k) => c.p[i * 3 + k] + (c.p[i * 3 + 3 + k] - c.p[i * 3 + k]) * (part / 8))
+          if (boxDistance(SHAPE, at[0], at[1], at[2], grad) > 0.03) continue
+          if (at[1] - (SHAPE.top - SHAPE.radius) < -0.005) continue
+          // (Either of the two edges of the top that meet in that corner.)
+          if (Math.abs(at[0]) - inner >= -0.005) most = Math.max(most, Math.abs(at[2]))
+          if (Math.abs(at[2]) - inner >= -0.005) most = Math.max(most, Math.abs(at[0]))
+        }
+      }
+      return most
+    }
+    // A thread does go over there (the test would mean nothing otherwise)...
+    const thread = nearest(0)
+    expect(thread).toBeGreaterThan(SHAPE.half - 0.05)
+    expect(thread).toBeLessThan(SHAPE.half)
+    // ...and the band does not: all of its width is on the edge, short of the corner.
+    const wide = nearest(band)
+    expect(wide).toBeGreaterThan(0)
+    expect(wide).toBeLessThan(SHAPE.half - band + 0.01)
+  })
+
+  it('a ribbon held still over an edge lies still', () => {
+    // Straight over the edge, at a slant, close to the corner and down beside an upright edge (where the band's
+    // rules are all at work): with the hand not moving, nothing else may. Measured over two seconds, after ten
+    // for it to find its place (with nothing holding it, it slides along the edge to the shortest way).
+    const still = (hand: [number, number, number], band: number) => {
+      const reach = Math.hypot(0.6, hand[2]) + Math.hypot(hand[0] + 0.6, hand[1] - 1) + 0.03
+      const { c, sim } = overTheEdge(hand, Math.ceil(reach / SEG), band, 600)
+      const length = () => segments(c).reduce((sum, l) => sum + l, 0)
+      const before = c.p.slice()
+      const long = length()
+      let fastest = 0
+      const seen = c.p.slice()
+      for (let frame = 0; frame < 120; frame++) {
+        sim.step(1 / 60)
+        for (let j = 0; j < c.n * 3; j++) fastest = Math.max(fastest, Math.abs(c.p[j] - seen[j]))
+        seen.set(c.p)
+      }
+      let drift = 0
+      for (let j = 0; j < c.n * 3; j++) drift = Math.max(drift, Math.abs(c.p[j] - before[j]))
+      return { fastest, drift, stretch: Math.abs(length() - long) }
+    }
+    for (const hand of [[-0.75, 0.5, 0], [-0.72, 0.55, 0.4], [-0.62, 0.93, 0.6], [-0.61, 0.4, 0.57]] as [number, number, number][]) {
+      const band = still(hand, 0.07)
+      const thread = still(hand, 0)
+      // No point moves more than a fifth of a millimetre in a frame, none has gone further than a millimetre in
+      // the two seconds, and the ribbon is as long as it was.
+      expect(band.fastest).toBeLessThan(2e-4)
+      expect(band.drift).toBeLessThan(0.001)
+      expect(band.stretch).toBeLessThan(0.0005)
+      // And the band's rules add next to nothing to what a thread does there: a twentieth of a millimetre at
+      // most. (A ribbon a little too long or too short for the way it lies trembles by a tenth of a millimetre
+      // where it is pressed to the top: that is the chain, not the band.)
+      expect(band.fastest).toBeLessThan(thread.fastest + 5e-5)
+    }
+    // Where it fits, it does not move at all.
+    expect(still([-0.75, 0.5, 0], 0.07).fastest).toBeLessThan(5e-6)
   })
 
   it('feed pays ribbon out and reels it in at the anchor', () => {

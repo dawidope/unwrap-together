@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  QUALITY_MAX, QUALITY_MIN, iceConfig, isPolite, isStale, liveRemote, nextLink, nextQuality, peerState,
-  pickTransceiver, sdpSession, shouldStopMedia, type Link, type TransceiverLike,
+  FALLBACK_TARGET_BYTES, FLIPBOOK_CLEAR_WITH_VOICE, FLIPBOOK_HOLD_BYTES, FLIPBOOK_MAX_SEND_BYTES, FLIPBOOK_ROOM_WITH_VOICE, FlipbookPacer,
+  QUALITY_MAX, QUALITY_MIN, QUALITY_START, VOICE_BACKLOG_BYTES, flipbookMayEncode, flipbookMaySend, iceConfig, isPolite, isStale,
+  liveRemote, nextLink, nextQuality, peerState, pickTransceiver, sdpSession, shouldStopMedia, voiceMaySend, type Link, type TransceiverLike,
 } from './rtcLogic'
 
 const OFFER = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n'
@@ -106,6 +107,144 @@ describe('flipbook quality', () => {
     expect(nextQuality(0.6, 10_000, { target: 10_000 })).toBe(0.6)
     expect(nextQuality(QUALITY_MIN, 50_000)).toBe(QUALITY_MIN)
     expect(nextQuality(QUALITY_MAX, 10)).toBe(QUALITY_MAX)
+  })
+})
+
+describe('the picture and the voice on one socket', () => {
+  /** A voice chunk on the wire: the mark and 640 μ-law bytes. */
+  const CHUNK = 641
+
+  it('without the voice, the flipbook holds back only past 48 KB waiting, as before', () => {
+    expect(FLIPBOOK_HOLD_BYTES).toBe(48_000)
+    expect(flipbookMaySend(0, FALLBACK_TARGET_BYTES, false)).toBe(true)
+    expect(flipbookMaySend(48_000, 60_000, false)).toBe(true)
+    expect(flipbookMaySend(48_001, 1, false)).toBe(false)
+  })
+
+  it('with the voice, a frame goes only once the line has caught up, and only if it fits under 14 KB', () => {
+    expect(FLIPBOOK_CLEAR_WITH_VOICE).toBe(2_000)
+    expect(flipbookMaySend(0, FALLBACK_TARGET_BYTES, true)).toBe(true)
+    expect(flipbookMaySend(2_000, 11_000, true)).toBe(true)
+    // A frame still on its way (or more than ~3 voice chunks) waiting: the next one waits, so pictures never queue up ahead of the voice.
+    expect(flipbookMaySend(2_001, 1_000, true)).toBe(false)
+    expect(flipbookMaySend(12_000, 1_000, true)).toBe(false) // far below the 48 KB of before
+    expect(flipbookMaySend(0, FLIPBOOK_ROOM_WITH_VOICE + 1, true)).toBe(false) // too big a frame waits for a smaller one
+    expect(flipbookMaySend(1_500, 12_500, true)).toBe(true)
+    expect(flipbookMaySend(1_500, 12_501, true)).toBe(false)
+  })
+
+  it('a voice chunk is dropped past ~16 KB waiting (stale speech is worse than a gap)', () => {
+    expect(VOICE_BACKLOG_BYTES).toBe(16_000)
+    expect(voiceMaySend(0)).toBe(true)
+    expect(voiceMaySend(16_000)).toBe(true)
+    expect(voiceMaySend(16_001)).toBe(false)
+  })
+
+  it('before a frame is made, only the line is looked at, never a frame size', () => {
+    expect(flipbookMayEncode(FLIPBOOK_CLEAR_WITH_VOICE, true)).toBe(true)
+    expect(flipbookMayEncode(FLIPBOOK_CLEAR_WITH_VOICE + 1, true)).toBe(false)
+    expect(flipbookMayEncode(FLIPBOOK_HOLD_BYTES, false)).toBe(true)
+    expect(flipbookMayEncode(FLIPBOOK_HOLD_BYTES + 1, false)).toBe(false)
+  })
+
+  it('whatever the flipbook puts in beside the voice still leaves room for the next couple of chunks', () => {
+    for (let buffered = 0; buffered <= 20_000; buffered += 250) {
+      for (let frame = 1_000; frame <= 30_000; frame += 500) {
+        if (!flipbookMaySend(buffered, frame, true)) continue
+        expect(voiceMaySend(buffered + frame + CHUNK)).toBe(true)
+        expect(voiceMaySend(buffered + frame + 2 * CHUNK)).toBe(true)
+      }
+    }
+  })
+})
+
+describe('FlipbookPacer', () => {
+  /** A busy scene: the JPEG's size goes with its quality, 15 KB at the starting 0.6 (over the 14 KB room). */
+  const sizeAt = (q: number) => Math.round(25_000 * q)
+  const VOICE_PER_TICK = 1_603 // 16 KB/s of voice chunks, a tick being 100 ms (10 fps)
+
+  /**
+   * `ticks` of the flipbook on a line that carries `rate` bytes a second, with the voice sent or not:
+   * which ticks sent a frame, and the most that ever waited ahead of a voice chunk.
+   */
+  function run(p: FlipbookPacer, o: { ticks: number; rate: number; voice: boolean; queue?: number }) {
+    let queue = o.queue ?? 0
+    let ahead = 0
+    const sent: number[] = []
+    for (let tick = 0; tick < o.ticks; tick++) {
+      if (o.voice) {
+        ahead = Math.max(ahead, queue)
+        queue += VOICE_PER_TICK
+      }
+      queue = Math.max(0, queue - o.rate / 10)
+      if (!p.ready(queue, o.voice)) continue
+      const bytes = sizeAt(p.quality)
+      if (!p.made(bytes, queue, o.voice)) continue
+      sent.push(tick)
+      queue += bytes
+    }
+    return { sent, ahead, queue }
+  }
+
+  it('starts at the usual quality', () => {
+    expect(new FlipbookPacer().quality).toBe(QUALITY_START)
+  })
+
+  it('a frame too big for the room beside the voice is dropped, and the smaller ones after it go: the picture comes back', () => {
+    const p = new FlipbookPacer()
+    expect(sizeAt(p.quality)).toBeGreaterThan(FLIPBOOK_ROOM_WITH_VOICE)
+    // The first frame, on a clear line: made, too big, dropped, and the next one is made smaller.
+    expect(p.ready(0, true)).toBe(true)
+    expect(p.made(sizeAt(p.quality), 0, true)).toBe(false)
+    expect(p.quality).toBeLessThan(QUALITY_START)
+    // The next tick still makes one (the size of the dropped one is not held against it), and it fits.
+    expect(p.ready(0, true)).toBe(true)
+    expect(p.made(sizeAt(p.quality), 0, true)).toBe(true)
+    // And so on, for as long as the voice keeps sending, on a line with room for both.
+    const r = run(p, { ticks: 50, rate: 200_000, voice: true })
+    expect(r.sent.length).toBeGreaterThanOrEqual(45)
+  })
+
+  it('on a weak uplink with the voice on, the picture slows down but never stops, and the voice never waits behind a queue of it', () => {
+    const p = new FlipbookPacer()
+    const r = run(p, { ticks: 300, rate: 30_000, voice: true }) // 30 s at 30 KB/s
+    // It keeps coming: frames all the way through, not just at the start.
+    expect(r.sent.length).toBeGreaterThan(30)
+    expect(r.sent.filter((t) => t >= 250).length).toBeGreaterThan(3)
+    for (let i = 1; i < r.sent.length; i++) expect(r.sent[i] - r.sent[i - 1]).toBeLessThan(10)
+    // At most one frame, and never more than the room, ahead of any voice chunk.
+    expect(r.ahead).toBeLessThanOrEqual(FLIPBOOK_ROOM_WITH_VOICE)
+    expect(voiceMaySend(r.ahead)).toBe(true)
+  })
+
+  it('once the voice stops, the picture goes at full gating again (up to 48 KB waiting)', () => {
+    const p = new FlipbookPacer()
+    // A while of the voice on a weak line: the frames are made small, and a backed-up line holds them back.
+    run(p, { ticks: 100, rate: 30_000, voice: true })
+    expect(p.ready(20_000, true)).toBe(false)
+    // The voice stops: the same backlog no longer holds a frame back, and any size under the cap goes.
+    expect(p.ready(20_000, false)).toBe(true)
+    expect(p.made(sizeAt(p.quality), 20_000, false)).toBe(true)
+    expect(p.made(20_000, 40_000, false)).toBe(true)
+    expect(p.ready(FLIPBOOK_HOLD_BYTES + 1, false)).toBe(false)
+    // On a good line it sends every tick again.
+    const r = run(p, { ticks: 50, rate: 500_000, voice: false })
+    expect(r.sent.length).toBe(50)
+  })
+
+  it('never sends a frame over the size cap, voice or not', () => {
+    const p = new FlipbookPacer()
+    expect(p.made(FLIPBOOK_MAX_SEND_BYTES + 1, 0, false)).toBe(false)
+    expect(p.made(FLIPBOOK_MAX_SEND_BYTES, 0, false)).toBe(true)
+    expect(p.made(FLIPBOOK_MAX_SEND_BYTES + 1, 0, true)).toBe(false)
+  })
+
+  it('a busy line skips the tick and makes the next frames smaller', () => {
+    const p = new FlipbookPacer()
+    expect(p.ready(FLIPBOOK_CLEAR_WITH_VOICE + 1, true)).toBe(false)
+    expect(p.quality).toBeCloseTo(QUALITY_START - 0.05, 6)
+    expect(p.ready(FLIPBOOK_HOLD_BYTES + 1, false)).toBe(false)
+    expect(p.quality).toBeCloseTo(QUALITY_START - 0.1, 6)
   })
 })
 

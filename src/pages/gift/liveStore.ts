@@ -17,7 +17,10 @@ export interface LiveState {
   theirs?: Blob
   /** Where the call stands. */
   link: Link
-  /** The partner's voice is coming. */
+  /**
+   * The partner's voice is coming: device to device, or (on the flipbook) through the room, which
+   * counts once it runs here and either this side has a mic or the partner's voice has come.
+   */
   voice: boolean
   /** ...but the browser will not play it until this screen is tapped. */
   deaf: boolean

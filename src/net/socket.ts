@@ -1,4 +1,4 @@
-import { FRAME_ROLE_BYTE, type ClientMsg, type Role, type ServerMsg } from '../../shared/protocol'
+import { binaryKind, type ClientMsg, type ServerMsg } from '../../shared/protocol'
 import { roomEvents } from './events'
 import { clientId } from './identity'
 import { useRoom } from './store'
@@ -6,6 +6,8 @@ import { useRoom } from './store'
 export interface RoomConnection {
   send(m: ClientMsg): void
   sendFrame(b: ArrayBuffer): void
+  /** A voice chunk, mark and all (see VOICE_MARK). */
+  sendVoice(b: ArrayBuffer): void
   /** Bytes said but not yet on the wire: a line that is not keeping up. */
   buffered(): number
   close(): void
@@ -116,9 +118,11 @@ export function connectRoom(o: {
 
   function onMessage(data: unknown) {
     if (typeof data !== 'string') {
+      // The first byte says what it is (a flipbook frame or a voice chunk) and whose.
       const bytes = new Uint8Array(data as ArrayBuffer)
-      const role: Role = bytes[0] === FRAME_ROLE_BYTE.giver ? 'giver' : 'recipient'
-      roomEvents.emit({ t: 'frame', role, jpeg: new Blob([bytes.subarray(1)], { type: 'image/jpeg' }) })
+      const what = binaryKind(bytes[0])
+      if (what?.kind === 'frame') roomEvents.emit({ t: 'frame', role: what.role, jpeg: new Blob([bytes.subarray(1)], { type: 'image/jpeg' }) })
+      else if (what?.kind === 'voice') roomEvents.emit({ t: 'voice', role: what.role, ulaw: bytes.subarray(1) })
       return
     }
     let m: ServerMsg
@@ -195,6 +199,9 @@ export function connectRoom(o: {
       if (ws?.readyState === 1) ws.send(JSON.stringify(m))
     },
     sendFrame(b) {
+      if (ws?.readyState === 1) ws.send(b)
+    },
+    sendVoice(b) {
       if (ws?.readyState === 1) ws.send(b)
     },
     buffered() {

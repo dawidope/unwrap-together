@@ -31,6 +31,16 @@ async function snapshot(): Promise<string[]> {
       }
     })
   }
+  // The voice through the room (on the flipbook): what goes out and comes in a second, what waits to play.
+  const r = h.relay?.stats()
+  if (!r) out.push('relay voice: off')
+  else {
+    const state = r.up ? 'RUNNING' : r.failed ? 'FAILED' : 'starting'
+    out.push(`relay voice: ${state}, ctx ${r.context}${r.sending ? ', sending' : ', not sending'}`)
+    out.push(`  chunks: sent ${r.sentPerSec}/s, received ${r.receivedPerSec}/s${r.skipped ? `, skipped ${r.skipped} (socket backed up)` : ''}`)
+    out.push(`  buffer: ${Math.round(r.bufferedMs)} ms${r.playing ? ' playing' : ' filling'}, underruns ${r.underruns}, overflows ${r.overflows}`)
+    out.push(`  level in ${r.level.toFixed(3)}, mic ${r.micLevel.toFixed(3)}, duck ${r.duckDb.toFixed(1)} dB`)
+  }
   const a = h.voice
   if (!a) out.push('voice player: none')
   else {
@@ -63,6 +73,7 @@ export function CallDebug(): JSX.Element | null {
           type="button"
           style={{ font: 'inherit', padding: '6px 10px' }}
           onClick={() => {
+            debugHold()?.relay?.resume()
             const a = debugHold()?.voice
             if (!a) return setPlayed('no player')
             a.play().then(() => setPlayed('play ok'), (e: unknown) => setPlayed(`play failed: ${e instanceof Error ? e.name : String(e)}`))

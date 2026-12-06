@@ -232,6 +232,13 @@ export class CallLink {
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   /** The partner's seat is empty: the call is hung up when this goes off, unless they came back. */
   private leaveTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+   * When the partner's side last said anything about the call, and when the current attempt to connect
+   * began. A partner silent through a whole attempt has no call listening (a page with no call, such as
+   * a revisit after the reveal): it gets no flipbook, since nobody would show it.
+   */
+  private heardAt = -Infinity
+  private attemptAt = 0
   private last: CallView = { link: 'idle', video: null, audio: null }
   /** The other side's candidates since its last offer: a connection made fresh to answer that offer gets them too. */
   private sinceOffer: RtcSignal[] = []
@@ -282,6 +289,7 @@ export class CallLink {
     else if (sig.kind === 'ice' && this.sinceOffer.length < 100) this.sinceOffer.push(sig)
     // An offer means they are here, even if the room's word on it has not reached the page yet.
     if (sig.kind === 'offer' && !this.peer) this.open(true)
+    this.heardAt = Date.now() // after any connection it opened: it counts within that attempt
     const peer = this.peer
     if (!peer) return
     void peer.receive(sig).then((r) => {
@@ -290,6 +298,7 @@ export class CallLink {
         // They started a new connection (or this one gives way to theirs): answer it from a fresh one,
         // with the candidates that came after it while the old one was still listening.
         const fresh = this.open(true)
+        this.heardAt = Date.now()
         void fresh.receive(sig)
         for (const c of this.sinceOffer) void fresh.receive(c)
       } else {
@@ -368,10 +377,12 @@ export class CallLink {
   /** One deadline per attempt to connect: a fresh connection made meanwhile (a retry, the other side's restart) does not push it back. */
   private armConnect(): void {
     if (this.connectTimer) return
+    this.attemptAt = Date.now()
     this.connectTimer = setTimeout(() => {
       this.connectTimer = undefined
       if (this.link === 'p2p') return
-      this.move('timeout')
+      // Not a word from their side all attempt: no call is listening there, so no flipbook either.
+      if (this.heardAt >= this.attemptAt) this.move('timeout')
       // Not even tried: a signal went missing, not a firewall in the way, so both sides may start
       // over at once (the giver first). Tried and failed: only the giver tries again, later.
       if (this.peer?.iceIdle() ?? true) this.scheduleRetry(this.polite ? IDLE_RETRY_POLITE_MS : 0, true)

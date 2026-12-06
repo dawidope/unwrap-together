@@ -6,7 +6,7 @@ export interface InsideValues { to: string; from: string; message: string; note:
 
 const kb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
-/** Step 1, "What's inside?": the photo and the words, laid out like a correspondence card. */
+/** Step 1, "What's inside?": the photo and the words. Whatever the giver types is set in handwriting, as it will be on the print. */
 export function StepInside(p: {
   values: InsideValues
   onChange(patch: Partial<InsideValues>): void
@@ -36,14 +36,14 @@ export function StepInside(p: {
 
   return (
     <>
-      <h1 className="ut-h-step">What’s <em>inside?</em></h1>
+      <h1 className="ut-h-step">What’s inside?</h1>
 
       <div className="ut-photo-row">
         <label className={p.photoBusy ? 'ut-mini-pola ut-busy' : 'ut-mini-pola'} htmlFor="gift-photo">
           {p.photoUrl ? <img src={p.photoUrl} alt="Your photo" /> : <span className="ut-blank" aria-hidden="true">+</span>}
         </label>
         <div>
-          <span className="ut-lab">{p.photoBusy ? 'Photo · shrinking…' : p.photoBytes ? `Photo · ${kb(p.photoBytes)}` : p.photoLost ? 'Photo · please choose it again' : 'Photo'}</span>
+          <span className="ut-lab">{p.photoBusy ? 'Shrinking the photo…' : p.photoBytes ? `Photo, ${kb(p.photoBytes)}` : p.photoLost ? 'Choose the photo again' : 'Photo'}</span>
           <p>Shrunk on your phone before upload. Location data is removed.</p>
           <label className="ut-btn-s" htmlFor="gift-photo">{p.photoUrl ? 'Replace photo' : 'Choose a photo'}</label>
           <input id="gift-photo" className="ut-sr-only" type="file" accept="image/*" onChange={pick} />
@@ -64,13 +64,13 @@ export function StepInside(p: {
       </div>
 
       <label className="ut-msg">
-        <span className="ut-lab"><span>Your message · shown in handwriting</span><span>{v.message.length} / {LIMITS.message}</span></span>
+        <span className="ut-lab"><span>Your message, in your handwriting</span><span>{v.message.length} / {LIMITS.message}</span></span>
         <textarea ref={area} rows={3} value={v.message} onChange={(e) => onChange({ message: e.target.value })}
           maxLength={LIMITS.message} placeholder="Write it the way you’d say it." />
       </label>
 
       <label className="ut-field" style={{ marginTop: 14 }}>
-        <span>A note for afterwards · optional</span>
+        <span>A note for afterwards (optional)</span>
         <input value={v.note} onChange={(e) => onChange({ note: e.target.value })} maxLength={LIMITS.note}
           placeholder="Look in the garage." autoComplete="off" enterKeyHint="done" />
       </label>

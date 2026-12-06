@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { LookId, Mode } from '../../shared/protocol'
 import { PresenceLine } from '../ui/PresenceLine'
+import { Tag } from '../ui/Tag'
 import { BoxArt, PinataArt } from '../ui/SetArt'
 import { copyText } from '../lib/copyText'
 import { giverKeyFor } from '../net/identity'
@@ -17,7 +18,7 @@ function waitingRoom(p: { id: string; giverKey: string; recipientUrl: string; gi
 
 /**
  * The second state of /new (the giver key is already remembered by the time this renders): two links that must never be confused, so they are two objects.
- * The recipient's link is a white gift tag you hand over; the giver's is a dark key card you keep.
+ * The recipient's link is a manila gift tag you hand over; the giver's is a dark key tag you keep.
  */
 export function Share(p: {
   id: string; giverKey: string; recipientUrl: string; giverUrl: string
@@ -66,19 +67,16 @@ export function Share(p: {
       {p.mode === 'pinata' ? (
         <div className="ut-share-set ut-set ut-set-eve" aria-hidden="true">
           <PinataArt viewBox="-150 70 690 380" slice look={p.look} />
-          <div className="ut-crop ut-lt" />
         </div>
       ) : (
         <div className="ut-share-set ut-set ut-set-day" aria-hidden="true">
           <BoxArt viewBox="-45 165 510 320" slice look={p.look} />
-          <div className="ut-crop" />
         </div>
       )}
 
-      <h1 className="ut-h-step" style={{ margin: '0 0 12px', fontSize: 33 }}>Wrapped. Two links, <em>one each.</em></h1>
+      <h1 className="ut-h-step">Wrapped. Two links, one each.</h1>
 
-      <section className="ut-tag" aria-label={`Link for ${p.to}`}>
-        <div className="ut-tag-cut" aria-hidden="true" />
+      <Tag as="section" small aria-label={`Link for ${p.to}`}>
         <h4>For {p.to}</h4>
         <div className="ut-url">{recipientLink.replace(/^https?:\/\//, '')}</div>
         <p>Send it however you like. It only opens when you are both there.</p>
@@ -86,10 +84,10 @@ export function Share(p: {
           <button type="button" className="ut-btn-s ut-fill" onClick={share}>{label('share', `Share with ${p.to}`)}</button>
           <button type="button" className="ut-btn-s" onClick={() => copy('tag', recipientLink)}>{label('tag', 'Copy link')}</button>
         </div>
-      </section>
+      </Tag>
 
-      <section className="ut-keycard" aria-label="Your own link">
-        <span className="ut-lab ut-mono">Yours · keep it secret</span>
+      <Tag as="section" small dark className="ut-keytag" aria-label="Your own link">
+        <span className="ut-lab">Yours. Keep it secret.</span>
         <h4>Your end of the {end}</h4>
         <div className="ut-url" aria-hidden="true">…/g/{p.id}?k=••••••••••</div>
         <p>This link is you. Don’t forward it. We’ve saved it on this device.</p>
@@ -97,16 +95,16 @@ export function Share(p: {
           <button type="button" className="ut-btn-s" onClick={() => copy('key', giverLink)}>{label('key', 'Copy my link')}</button>
           <a className="ut-btn-s" href={mail}>Email it to me</a>
         </div>
-      </section>
+      </Tag>
 
       <div className="ut-share-wait">
         <PresenceLine you={{ name: p.from }} partner={{ name: p.to, online: false }} />
       </div>
 
       <div className="ut-grow ut-form-gap" />
-      <Link className="ut-btn ut-btn-ink" to={waitingRoom(p)}><span>Go and wait for {p.to}</span><span className="ut-arrow">→</span></Link>
+      <Link className="ut-btn ut-btn-red ut-c" to={waitingRoom(p)}>Go and wait for {p.to}</Link>
       {p.onWrapAnother && (
-        <button type="button" className="ut-textlink ut-mono ut-share-again" onClick={p.onWrapAnother}><span>Wrap another gift</span></button>
+        <button type="button" className="ut-textlink ut-share-again" onClick={p.onWrapAnother}>Wrap another gift</button>
       )}
       <span aria-live="polite" className="ut-sr-only">{flash?.text}</span>
     </div>

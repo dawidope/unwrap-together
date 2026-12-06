@@ -5,6 +5,7 @@ import { ApiError, createGift, type CreatedGift } from '../lib/api'
 import { prepareImage } from '../lib/image'
 import { rememberGiverKey } from '../net/identity'
 import { SetArtDefs } from '../ui/SetArt'
+import { Tag } from '../ui/Tag'
 import { LIMITS, StepInside, type InsideValues } from './create/StepInside'
 import { StepOpen } from './create/StepOpen'
 import { Share } from './Share'
@@ -52,8 +53,8 @@ function checkInside(v: InsideValues, hasPhoto: boolean): string {
 
 function explain(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 429) return 'Too many gifts from this network — try again in a bit.'
-    if (e.status === 413) return 'That photo is too large — try another one.'
+    if (e.status === 429) return 'Too many gifts from this network. Try again in a few minutes.'
+    if (e.status === 413) return 'That photo is too large. Try another one.'
     if (e.status === 400 || e.status === 0) return e.message
     return 'Something went wrong on our side. Try again in a moment.'
   }
@@ -111,7 +112,7 @@ export default function Create() {
     try {
       let blob = await prepareImage(file)
       if (blob.size > LIMITS.photoBytes) blob = await prepareImage(file, 1280, 0.7)
-      if (blob.size > LIMITS.photoBytes) throw new Error('That photo is too large — try another one.')
+      if (blob.size > LIMITS.photoBytes) throw new Error('That photo is too large. Try another one.')
       if (seq !== pickSeq.current) return
       setPhoto(blob)
       setPhotoLost(false)
@@ -160,7 +161,7 @@ export default function Create() {
 
   if (created) {
     return (
-      <main className="ut ut-desk">
+      <main className="ut ut-desk ut-share">
         <SetArtDefs />
         <Share {...created} onWrapAnother={wrapAnother} />
       </main>
@@ -171,11 +172,12 @@ export default function Create() {
     <main className="ut ut-desk">
       <SetArtDefs />
       <form className="ut-desk-col" noValidate onSubmit={(e) => { e.preventDefault(); if (step === 1) next(); else void wrap() }}>
+        <Tag className="ut-form-tag">
         <div className="ut-bar">
           {step === 1
-            ? <Link to="/" aria-label="Back to the start">← Back</Link>
-            : <button type="button" onClick={() => { setError(''); navigate(-1) }} aria-label="Back to the gift">← Back</button>}
-          <span className="ut-mono">{step === 1 ? 'Step 1 of 2 · The gift' : 'Step 2 of 2 · The opening'}</span>
+            ? <Link to="/" aria-label="Back to the start">Back</Link>
+            : <button type="button" onClick={() => { setError(''); navigate(-1) }} aria-label="Back to the gift">Back</button>}
+          <span>{step === 1 ? 'Step 1 of 2' : 'Step 2 of 2'}</span>
         </div>
 
         {step === 1 ? (
@@ -188,17 +190,14 @@ export default function Create() {
           <StepOpen to={values.to} mode={mode} look={look} onMode={setMode} onLook={setLook} />
         )}
 
-        <div className="ut-grow ut-form-gap" />
+        <div className="ut-form-gap" />
         <p className="ut-form-err" role="alert">{error}</p>
         {step === 1 ? (
-          <button className="ut-btn ut-btn-ink" type="submit">
-            <span>Next: how it opens</span><span className="ut-arrow">→</span>
-          </button>
+          <button className="ut-btn ut-btn-red" type="submit">Next: how it opens</button>
         ) : (
-          <button className="ut-btn ut-btn-ink" type="submit" disabled={sending}>
-            <span>{sending ? 'Wrapping…' : 'Wrap it and get the links'}</span><span className="ut-arrow">→</span>
-          </button>
+          <button className="ut-btn ut-btn-red" type="submit" disabled={sending}>{sending ? 'Wrapping…' : 'Wrap it and get the links'}</button>
         )}
+        </Tag>
       </form>
     </main>
   )

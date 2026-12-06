@@ -76,7 +76,7 @@ export function Presence(p: {
             stream={mine}
             mirrored
             live={!!mine}
-            caption={micOff ? `${selfName(you.name)} · mic off` : selfName(you.name)}
+            caption={micOff ? `${selfName(you.name)}, mic off` : selfName(you.name)}
             big={big === 'you'}
             onBig={() => flip('you')}
             tool={call?.hasMic && <MicButton on={call.micOn} onToggle={call.toggleMic} />}
@@ -94,7 +94,7 @@ export function Presence(p: {
             portrait={portrait(96)}
             away={!partner.online && !theirVideo}
             live={!!(theirVideo || theirFrame)}
-            caption={`${partner.name}${theirVideo || theirFrame ? ' · live' : !partner.online ? ' · not here yet' : elf ? ' · stand-in' : ''}`}
+            caption={`${partner.name}${theirVideo || theirFrame ? ', live' : !partner.online ? ', not here yet' : elf ? ', standing in' : ''}`}
             big={big === 'them'}
             onBig={() => flip('them')}
           />

@@ -12,8 +12,8 @@ export function QrCode(p: { value: string; label: string }): JSX.Element {
   }, [p.value])
   return (
     <svg className="ut-qrcode" viewBox={`-2 -2 ${code.size + 4} ${code.size + 4}`} role="img" aria-label={p.label} shapeRendering="crispEdges">
-      <rect x="-2" y="-2" width={code.size + 4} height={code.size + 4} fill="#F7F4EE" />
-      <path d={code.d} fill="#1C1A17" />
+      <rect x="-2" y="-2" width={code.size + 4} height={code.size + 4} fill="#FBF6EC" />
+      <path d={code.d} fill="#1E1B18" />
     </svg>
   )
 }

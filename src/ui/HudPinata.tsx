@@ -1,12 +1,19 @@
-import { useEffect, useId, useImperativeHandle, useRef, type JSX, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, type JSX, type Ref } from 'react'
 import type { Role } from '../../shared/protocol'
 import { roomEvents } from '../net/events'
+import { Star7 } from './Star7'
+import { Tag } from './Tag'
 
-/** The crack that runs across the rail as the star gives way (mockup frame 07). */
-const CRACK = 'M0 13l22-6 14 9 26-11 18 12 24-9 16 8 28-12 20 13 22-8 18 7 26-10 16 9 24-8 20 9 22-6 6 3'
+/** A full-power hit takes this much (see `damageFor`): one star is stamped for each of them the star can take. */
+const FULL_HIT = 3
+/** Each stamp lands a little askew, the same way every time. */
+const TILT = [-8, 6, -3, 9, -6, 4, -10, 7, -4, 8, -7, 5]
 
 /** "Mia’s", "The Elves’". */
 export const possessive = (name: string) => (/s$/i.test(name.trim()) ? `${name}’` : `${name}’s`)
+
+/** A name at the head of a sentence ("the elf" becomes "The elf"). */
+const cap = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
 export interface HudPinataHandle {
   /** The giver's own hand on the rope, in [-1, 1], as the scene reports it. */
@@ -14,10 +21,11 @@ export interface HudPinataHandle {
 }
 
 /**
- * The piñata's captions: who does what, the title of the moment, and the
- * crack that counts the damage (the number of hits depends on force, so the
- * measure is a crack, with light in it). On the right edge runs the rope: the
- * giver's grip, or for everyone else a brass marker of where the giver holds it.
+ * The piñata's cue, on the tag under the star: who does what, the word of the moment, and a row of
+ * seven-point stars stamped as the hits land. The row is as long as the star is tough (the room's
+ * `hp`, one star per full-power hit), and fills with the damage, so a weak hit may share a star with
+ * the next. On the right edge runs the rope: the giver's grip, or for everyone else a marker of
+ * where the giver holds it.
  */
 export function HudPinata(p: {
   role: Role
@@ -33,7 +41,6 @@ export function HudPinata(p: {
   hp: number
   ref?: Ref<HudPinataHandle>
 }): JSX.Element {
-  const clip = useId()
   const hand = useRef<HTMLSpanElement>(null)
   const place = (y: number) => {
     if (hand.current) hand.current.style.top = `${50 - Math.max(-1, Math.min(1, y)) * 40}%`
@@ -47,6 +54,8 @@ export function HudPinata(p: {
   }, [p.role])
 
   const share = Math.max(0, Math.min(1, p.damage / p.hp))
+  const stars = Math.max(5, Math.min(TILT.length, Math.round(p.hp / FULL_HIT)))
+  const stamped = Math.min(stars, Math.ceil(share * stars - 1e-6))
   const giver = p.role === 'giver'
   const swinger = p.role === 'recipient'
   const title = p.waitingFor
@@ -54,9 +63,15 @@ export function HudPinata(p: {
     : p.phase === 'together'
       ? giver ? 'Take the rope.' : swinger ? 'Get ready.' : 'Lights down.'
       : giver ? 'Hold the rope.' : swinger ? 'Swing.' : 'Watch.'
-  const hint = p.phase === 'together'
-    ? 'The star is yours in a moment'
-    : giver ? `Lift it as ${p.demo ? 'they swing on the other screen' : `${p.to} swings`}. Not every time.` : swinger ? 'Swipe across the star' : `${p.to} swings · ${p.from} holds the rope`
+  const hint = p.waitingFor
+    ? 'Paused. Nothing is lost.'
+    : p.phase === 'together'
+      ? 'The star is yours in a moment.'
+      : share >= 0.66 && !giver
+        ? 'Nearly there.'
+        : giver
+          ? `Lift it as ${p.demo ? 'they swing on the other screen' : `${p.to} swings`}. Not every time.`
+          : swinger ? 'Swipe across the star. It takes about ten good hits.' : 'It takes about ten good hits.'
 
   return (
     <>
@@ -64,36 +79,35 @@ export function HudPinata(p: {
         {giver && <span className="ut-ar ut-up">▲</span>}
         <span className="ut-hand" ref={hand}>
           {giver ? (
-            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 8h12M5 11h12M5 14h12" /></svg>
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M5 8h12M5 11h12M5 14h12" /></svg>
           ) : (
             (p.from.trim()[0] ?? '?').toUpperCase()
           )}
         </span>
         {giver && <span className="ut-ar ut-down">▼</span>}
-        <small className="ut-mono">{giver ? 'Drag the rope' : `${possessive(p.from)} rope`}</small>
+        <small>{giver ? 'Drag the rope' : `${possessive(p.from)} rope`}</small>
       </div>
 
-      <section className="ut-hud" aria-label="Piñata">
-        <div className="ut-roles ut-mono">
-          <span className={giver ? 'ut-me' : undefined}>{giver ? 'You — hold the rope' : `${p.from} — holds the rope`}</span>
-          <span className={swinger ? 'ut-me' : undefined}>{swinger ? 'You — swing' : `${p.to} — swings`}</span>
-        </div>
+      <Tag as="section" small className="ut-cue ut-hud" aria-label="Piñata">
+        <p className="ut-roles">
+          {swinger ? <b>You swing.</b> : `${cap(p.to)} swings.`}{' '}
+          {giver ? <b>You hold the rope.</b> : `${cap(p.from)} holds the rope.`}
+        </p>
         {p.waitingFor ? (
-          <h2 className="ut-hud-title ut-hud-wait" role="status">Waiting for <em>{p.waitingFor}</em> to come back…</h2>
+          <h2 className="ut-hud-title ut-hud-wait" role="status">Waiting for {p.waitingFor} to come back…</h2>
         ) : (
           <h2 className="ut-hud-title">{title}</h2>
         )}
-        <svg className="ut-crack" viewBox="0 0 342 26" preserveAspectRatio="none" role="img" aria-label={`Crack meter: ${p.hits} hits, ${Math.round(share * 100)} percent broken`}>
-          <path d={CRACK} fill="none" stroke="currentColor" strokeOpacity=".28" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <clipPath id={clip}><rect className="ut-done-clip" x="0" y="-10" height="46" width={342 * share} style={{ width: 342 * share }} /></clipPath>
-          <path className="ut-done" d={CRACK} clipPath={`url(#${clip})`} fill="none" strokeWidth="2.2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-        <div className="ut-gauge-cap ut-mono">
-          <span><b>Hit {p.hits}</b></span>
-          <span>{p.waitingFor ? 'Paused · nothing is lost' : hint}</span>
-          {share >= 0.66 && !giver && <span><b>Nearly there</b></span>}
+        <div className="ut-stars" role="img" aria-label={`${p.hits} ${p.hits === 1 ? 'hit' : 'hits'}: ${stamped} of ${stars} stars stamped`}>
+          {Array.from({ length: stars }, (_, i) => (
+            <Star7 key={i} className={i < stamped ? 'ut-star ut-on' : 'ut-star ut-off'} style={i < stamped ? { ['--r' as string]: `${TILT[i]}deg` } : undefined} />
+          ))}
         </div>
-      </section>
+        <div className="ut-gauge-cap">
+          <span>{hint}</span>
+          <span><b>{p.hits} {p.hits === 1 ? 'hit' : 'hits'}</b></span>
+        </div>
+      </Tag>
     </>
   )
 }

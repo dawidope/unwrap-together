@@ -63,7 +63,7 @@ function demoGiverLink(id: string): string | undefined {
 /**
  * A gift, from the waiting room to the print in the light. One Stage for the
  * whole visit; the room's phase and the scene's beats decide what stands on
- * it, how it is lit, and which captions are printed over it.
+ * it, how it is lit, and what the tag under it says.
  */
 export function GiftLive(p: {
   line: RoomLine
@@ -117,8 +117,8 @@ export function GiftLive(p: {
   useEffect(() => {
     const background = document.body.style.background
     const title = document.title
-    document.body.style.background = 'var(--stage-edge, #DDD6C8)'
-    document.title = `A gift for ${gift.to} · Unwrap Together`
+    document.body.style.background = 'var(--stage-edge, #1F4A3A)'
+    document.title = `A gift for ${gift.to} | Unwrap Together`
     return () => {
       document.body.style.background = background
       document.title = title
@@ -230,7 +230,7 @@ export function GiftLive(p: {
     : gift.mode === 'pinata' ? (room.phase === 'open' ? 'swing' as const : null)
       : room.phase === 'together' ? 'pull' as const : 'peel' as const
   const caption = live
-    ? `Opened together${openedAt ? ` · ${openedAt}` : ''}`
+    ? `Opened together${openedAt ? ` at ${openedAt}` : ''}`
     : day(openedOn) ? `Opened on ${day(openedOn)}` : 'Opened together'
 
   return (
@@ -252,6 +252,7 @@ export function GiftLive(p: {
           onPeel={onPeel}
         />
       </Stage>
+      <div className="ut-print" aria-hidden="true" />
       <div className={stage.curtain ? 'ut-curtain ut-down' : 'ut-curtain'} aria-hidden="true" />
 
       <div className="ut-gift-ui">
@@ -260,11 +261,11 @@ export function GiftLive(p: {
             {/* A phone that took the elf's end of a demo is not the one the gift is for. */}
             <h1 className="ut-slate">{demo && you === 'giver' ? 'You’re the elf now' : `For ${gift.to}, from ${gift.from}`}</h1>
             <div className="ut-gift-tools">
-              {!p.online && <span className="ut-mono" role="status">Reconnecting…</span>}
+              {!p.online && <span className="ut-cam" role="status">Reconnecting…</span>}
               {live && you !== 'spectator' && <CameraToggle on={call.on} failure={call.failure} onChange={call.toggle} />}
               <button
                 type="button"
-                className="ut-cam ut-mono"
+                className="ut-cam"
                 role="switch"
                 aria-checked={!muted}
                 onClick={() => {
@@ -272,12 +273,12 @@ export function GiftLive(p: {
                   setMuted(!muted)
                 }}
               >
-                Sound<span className="ut-cam-state" aria-hidden="true">{muted ? 'Off' : 'On'}</span>
+                Sound<span className="ut-cam-state" aria-hidden="true">{muted ? 'off' : 'on'}</span>
               </button>
             </div>
           </div>
           {you === 'spectator' ? (
-            <p className="ut-watching ut-mono">You are watching · {names.from} and {names.to} {live ? 'are opening it' : 'opened it'}</p>
+            <p className="ut-watching">You are watching. {names.from.charAt(0).toUpperCase() + names.from.slice(1)} and {names.to} {live ? 'are opening it' : 'opened it'}.</p>
           ) : !live && !partnerOnline ? null : (
             <Presence
               you={{ name: me, role: you }}
@@ -335,7 +336,7 @@ export function GiftLive(p: {
         )}
       </div>
 
-      {toast && <p className="ut-toast ut-mono" role="status">{toast}</p>}
+      {toast && <p className="ut-toast" role="status">{toast}</p>}
       <Letterbox on={inFilm} slow={beats.slow} />
     </main>
   )

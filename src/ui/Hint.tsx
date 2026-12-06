@@ -58,7 +58,7 @@ export function Hint(p: { act: Act }): JSX.Element | null {
   }, [])
   if (acted || !due) return null
   return (
-    <p className="ut-hint ut-mono" role="status">
+    <p className="ut-hint" role="status">
       <Glyph act={p.act} />
       <span>{TEXT[p.act]}</span>
     </p>

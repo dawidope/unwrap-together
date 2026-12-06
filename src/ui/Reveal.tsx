@@ -6,6 +6,7 @@ import { roomEvents } from '../net/events'
 import { ConsentStrip } from './ConsentStrip'
 import { possessive } from './HudPinata'
 import { ReactionPlayer } from './ReactionPlayer'
+import { Tag } from './Tag'
 
 const EMOJI: readonly { emoji: string; label: string }[] = [
   { emoji: '❤️', label: 'Love' },
@@ -19,7 +20,7 @@ const FLOAT_MS = 2600
 
 interface Float { id: number; emoji: string; x: number; mine: boolean }
 
-/** Reactions rise from the row: yours in ink, theirs ringed in brass. */
+/** Reactions rise from the row: yours plain, theirs with a brass glow. */
 function useFloats(): { floats: Float[]; add(emoji: string, mine: boolean): void } {
   const [floats, setFloats] = useState<Float[]>([])
   const next = useRef(0)
@@ -50,7 +51,7 @@ function useFloats(): { floats: Float[]; add(emoji: string, mine: boolean): void
 }
 
 /**
- * What stands under the gift once it is in the light: when it was opened,
+ * What the tag says once the gift is in the light: when it was opened,
  * the reactions row, and one more thing depending on who is looking. The
  * recipient is asked about their reaction clip (a contact strip, two equal
  * buttons, nothing uploaded unless they say so); the giver is shown the clip
@@ -62,7 +63,7 @@ export function Reveal(p: {
   from: string
   to: string
   giftId: string
-  /** "Opened together · 19:42" or "Opened on 5 December 2026". */
+  /** "Opened together at 19:42" or "Opened on 5 December 2026". */
   caption: string
   /** The P.S., when the scene has nowhere to lay the slip (the box): shown here as the slip. */
   note?: string
@@ -93,71 +94,70 @@ export function Reveal(p: {
       </div>
 
       {p.note?.trim() && !asking && <p className="ut-ps"><b>P.S.</b>{p.note}</p>}
-      {!asking && <p className="ut-opened ut-mono">{p.caption}</p>}
-      <div className="ut-reacts" role="group" aria-label="React" hidden={asking || watching}>
-        {EMOJI.map(({ emoji, label }) => (
-          <button
-            key={emoji}
-            type="button"
-            aria-label={label}
-            className={picked === emoji ? 'ut-on' : undefined}
-            onClick={() => {
-              setPicked(emoji)
-              add(emoji, true)
-              p.onReact(emoji)
-            }}
-          >
-            {emoji}
-          </button>
-        ))}
-      </div>
+      <Tag small className="ut-cue">
+        {!asking && <h2 className="ut-opened">{p.caption}</h2>}
+        <div className="ut-reacts" role="group" aria-label="React" hidden={asking || watching}>
+          {EMOJI.map(({ emoji, label }) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-label={label}
+              className={picked === emoji ? 'ut-on' : undefined}
+              onClick={() => {
+                setPicked(emoji)
+                add(emoji, true)
+                p.onReact(emoji)
+              }}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
 
-      {p.demo ? (
-        // A demo names nobody real and uploads nothing: one calm line about the clip, and the way to a gift of your own.
-        <>
-          {p.consent && (
-            <p className="ut-demo-clip" role="note">
-              In a real gift, these 3 seconds go to the giver — only if you tap Send. Nothing was uploaded.
-            </p>
-          )}
-          <Link className="ut-btn ut-btn-line ut-back" to="/new" onClick={startFresh}>
-            <span>Wrap a real one<small>for someone far away · it takes two to open</small></span>
-            <span className="ut-arrow">→</span>
-          </Link>
-        </>
-      ) : p.consent ? (
-        <div className="ut-sheet">
-          <ConsentStrip
-            frames={p.consent.frames}
-            from={p.from}
-            giftId={p.giftId}
-            onDone={(outcome) => {
-              setAnswered(true)
-              p.consent?.onDone(outcome)
-            }}
-          />
-          {answered && <Link className="ut-textlink" to={back}><span>Wrap one back for {p.from} →</span></Link>}
-        </div>
-      ) : p.clip && p.clip.length > 0 ? (
-        <div className="ut-sheet ut-sheet-clip">
-          <ReactionPlayer frames={p.clip} />
-          <div>
-            <h3>{possessive(p.to)} reaction</h3>
-            <p>Three seconds, as it opened. {p.to} chose to send them to you.</p>
-            <Link className="ut-textlink" to={back}><span>Wrap another →</span></Link>
+        {p.demo ? (
+          // A demo names nobody real and uploads nothing: one calm line about the clip, and the way to a gift of your own.
+          <>
+            <Link className="ut-btn ut-btn-red ut-back" to="/new" onClick={startFresh}>
+              Wrap a real one<small>For someone far away. It takes two to open.</small>
+            </Link>
+            {p.consent && (
+              <p className="ut-demo-clip" role="note">
+                In a real gift, these 3 seconds go to the giver, and only if you tap Send. Nothing was uploaded.
+              </p>
+            )}
+          </>
+        ) : p.consent ? (
+          <div className="ut-sheet">
+            <ConsentStrip
+              frames={p.consent.frames}
+              from={p.from}
+              giftId={p.giftId}
+              onDone={(outcome) => {
+                setAnswered(true)
+                p.consent?.onDone(outcome)
+              }}
+            />
+            {answered && <Link className="ut-textlink" to={back}>Wrap one back for {p.from}</Link>}
           </div>
-        </div>
-      ) : watching ? (
-        <Link className="ut-btn ut-btn-line ut-back" to="/new" onClick={startFresh}>
-          <span>Wrap a gift<small>some gifts take two to open</small></span>
-          <span className="ut-arrow">→</span>
-        </Link>
-      ) : (
-        <Link className="ut-btn ut-btn-line ut-back" to={back}>
-          <span>{p.role === 'giver' ? 'Wrap another' : 'Wrap one back'}<small>{p.role === 'giver' ? `for ${p.to}, or someone new` : `for ${p.from}`}</small></span>
-          <span className="ut-arrow">→</span>
-        </Link>
-      )}
+        ) : p.clip && p.clip.length > 0 ? (
+          <div className="ut-sheet ut-sheet-clip">
+            <ReactionPlayer frames={p.clip} />
+            <div>
+              <h3>{possessive(p.to)} reaction</h3>
+              <p>Three seconds, as it opened. {p.to} chose to send them to you.</p>
+              <Link className="ut-textlink" to={back}>Wrap another</Link>
+            </div>
+          </div>
+        ) : watching ? (
+          <Link className="ut-btn ut-btn-red ut-back" to="/new" onClick={startFresh}>
+            Wrap a gift<small>Some gifts take two to open.</small>
+          </Link>
+        ) : (
+          <Link className="ut-btn ut-btn-red ut-back" to={back}>
+            {p.role === 'giver' ? 'Wrap another' : 'Wrap one back'}<small>{p.role === 'giver' ? `For ${p.to}, or someone new.` : `For ${p.from}.`}</small>
+          </Link>
+        )}
+      </Tag>
     </section>
   )
 }

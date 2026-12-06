@@ -35,9 +35,9 @@ function LiveVideo(p: { stream: MediaStream; mirrored?: boolean }): JSX.Element 
 const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase()
 
 /**
- * One face, framed like a print on the set: a hairline frame, a tally dot while the picture is live,
- * and a catalogue caption. It shows the live picture, else the flipbook's latest frame, else a
- * stand-in (the elf), else the initial; an empty seat is a dashed, breathing frame. A tap enlarges it.
+ * One face, in a brass eyelet on the twine: a round window, a red dot on its ring while the picture is
+ * live, and a caption. It shows the live picture, else the flipbook's latest frame, else a
+ * stand-in (the elf), else the initial; an empty seat is a dashed, breathing ring. A tap enlarges it.
  */
 export function FaceWindow(p: {
   side: 'you' | 'them'
@@ -68,11 +68,11 @@ export function FaceWindow(p: {
       <div className="ut-face-slot">
         <button type="button" className="ut-face-win" aria-pressed={p.big} aria-label={`${p.caption}: ${p.big ? 'make smaller' : 'make bigger'}`} onClick={p.onBig}>
           {picture ?? <span className="ut-face-initial" aria-hidden="true">{initial(p.name)}</span>}
-          {p.live && <span className="ut-tally" aria-hidden="true" />}
         </button>
+        {p.live && <span className="ut-tally" aria-hidden="true" />}
         {p.tool}
       </div>
-      <figcaption className="ut-mono" aria-hidden="true">{p.caption}</figcaption>
+      <figcaption aria-hidden="true">{p.caption}</figcaption>
     </figure>
   )
 }

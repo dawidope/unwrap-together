@@ -56,7 +56,7 @@ function GiftVisit({ id, urlKey, asRecipient, demo }: { id: string; urlKey: stri
   if (!here || !gift || !room) {
     return (
       <main className="ut ut-gift ut-gift-wait" aria-busy="true">
-        <p className="ut-mono" role="status">{status === 'closed' ? 'Reconnecting…' : 'Finding your gift…'}</p>
+        <p role="status">{status === 'closed' ? 'Reconnecting…' : 'Finding your gift…'}</p>
       </main>
     )
   }

@@ -24,9 +24,7 @@ export function ReactionPlayer({ frames }: { frames: string[] }): JSX.Element | 
     <figure className="ut-reaction">
       <img src={frames[at]} alt="Their reaction as the gift opened" />
       <figcaption>
-        <span className="ut-mono" aria-hidden="true">
-          {String(at + 1).padStart(2, '0')} / {String(frames.length).padStart(2, '0')}
-        </span>
+        <span aria-hidden="true">{at + 1} of {frames.length}</span>
         <button type="button" className="ut-btn-s" aria-pressed={playing} onClick={() => setPlaying(!playing)}>
           {playing ? 'Pause' : 'Play'}
         </button>

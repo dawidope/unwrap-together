@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'rea
 import type { Role } from '../../shared/protocol'
 import { sfx } from '../audio/sfx'
 import { QrCode } from './QrCode'
+import { Tag } from './Tag'
 import { copyText } from '../lib/copyText'
 
 /**
- * The waiting room, printed on the backdrop under the gift. The giver gets the
+ * The waiting room, on the tag under the gift. The giver gets the
  * recipient's link again, three ways (a QR for the phone across the table,
  * share or copy, and a second tab); the recipient only has to wait. Everything
- * here has to fit the 230 px the Stage keeps free under the gift on a phone.
+ * here has to fit the band the Stage keeps free under the gift on a phone.
  */
 export function Lobby(p: {
   role: Role
@@ -24,7 +25,7 @@ export function Lobby(p: {
   const [said, setSaid] = useState<string>()
   // "We'll chime" is only true once the browser lets us make a sound, which takes a tap.
   const silent = useSyncExternalStore(sfx.subscribe, () => !sfx.running() && !sfx.muted())
-  const chime = silent ? 'Tap anywhere for sound' : 'we’ll chime'
+  const chime = silent ? 'Tap anywhere for sound.' : 'We’ll chime.'
   const timer = useRef<number>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
@@ -51,16 +52,14 @@ export function Lobby(p: {
   }
 
   return (
-    <section className="ut-lobby" aria-label="Waiting room">
+    <Tag as="section" small className="ut-cue ut-lobby" aria-label="Waiting room">
       <h2 className="ut-wait">Waiting for <em>{p.partner}</em><span className="ut-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></h2>
       {p.role === 'giver' ? (
         <>
           <div className="ut-lobby-send">
             <QrCode value={p.recipientLink} label={`QR code of ${p.to}’s link`} />
             <div className="ut-stack">
-              <button type="button" className="ut-btn ut-btn-ink" onClick={() => void sendAgain()}>
-                <span>Send the link again</span><span className="ut-arrow">→</span>
-              </button>
+              <button type="button" className="ut-btn ut-btn-red" onClick={() => void sendAgain()}>Send the link again</button>
               <a className="ut-btn-s" href={`${p.recipientLink}?as=recipient`} target="_blank" rel="noreferrer">Open in another tab</a>
             </div>
           </div>
@@ -70,10 +69,10 @@ export function Lobby(p: {
           {p.from} wrapped something for you. It only opens when you are both here; {silent ? 'tap anywhere for sound, and we’ll chime.' : 'we’ll chime.'}
         </p>
       )}
-      <div className="ut-foot ut-mono" role="status">
-        <span>{said ?? (p.role === 'giver' ? `Keep this page open · ${chime}` : `Room ${p.roomCode}`)}</span>
-        {!said && <span>{p.cameraOn ? (p.role === 'giver' ? 'Camera & mic on' : 'Camera & mic on · never stored') : 'Camera & mic off'}</span>}
+      <div className="ut-foot" role="status">
+        <span>{said ?? (p.role === 'giver' ? `Keep this page open. ${chime}` : `Room ${p.roomCode}`)}</span>
+        {!said && <span>{p.cameraOn ? (p.role === 'giver' ? 'Camera and mic on' : 'Camera and mic on, never stored') : 'Camera and mic off'}</span>}
       </div>
-    </section>
+    </Tag>
   )
 }

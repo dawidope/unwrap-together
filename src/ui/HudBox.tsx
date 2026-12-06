@@ -2,11 +2,12 @@ import type { JSX } from 'react'
 import type { Role } from '../../shared/protocol'
 import { PEEL_REVEAL_RATIO, TILE_COUNT } from '../../shared/rules'
 import { useLive } from '../pages/gift/liveStore'
+import { Tag } from './Tag'
 
 /**
- * The box's captions. While the ribbon is on: "Pull together", with each
- * grip in numbers under the gauge the presence line has become. Then the
- * recipient peels and the giver watches, with one hairline that fills as the
+ * The box's cue, on the tag under it. While the ribbon is on: "Pull together", with each
+ * grip in numbers under the gauge the twine has become. Then the
+ * recipient peels and the giver watches, with one bar that fills as the
  * paper comes off. The grips and the peel count come from the live store, so
  * this is all that renders on a pull or a tear.
  */
@@ -29,43 +30,43 @@ export function HudBox(p: {
 
   if (p.waitingFor) {
     return (
-      <section className="ut-hud" aria-label="Box">
-        <h2 className="ut-hud-title ut-hud-wait" role="status">Waiting for <em>{p.waitingFor}</em> to come back…</h2>
-        <div className="ut-gauge-cap ut-mono"><span>Paused · nothing is lost</span></div>
-      </section>
+      <Tag as="section" small className="ut-cue ut-hud" aria-label="Box">
+        <h2 className="ut-hud-title ut-hud-wait" role="status">Waiting for {p.waitingFor} to come back…</h2>
+        <div className="ut-gauge-cap"><span>Paused. Nothing is lost.</span></div>
+      </Tag>
     )
   }
 
   if (p.phase === 'together') {
     return (
-      <section className="ut-hud" aria-label="Box">
-        <div className="ut-roles ut-mono"><span>Step 1 of 3 · Ribbon</span></div>
+      <Tag as="section" small className="ut-cue ut-hud" aria-label="Box">
+        <p className="ut-roles">First, the ribbon.</p>
         <h2 className="ut-hud-title">{p.role === 'spectator' ? 'Watch.' : 'Pull together.'}</h2>
         {p.role === 'spectator' ? (
-          <div className="ut-gauge-cap ut-mono"><span><b>{p.to} {pct(pull.recipient)}</b></span><span><b>{pct(pull.giver)} {p.from}</b></span></div>
+          <div className="ut-gauge-cap"><span><b>{p.to} {pct(pull.recipient)}%</b></span><span><b>{p.from} {pct(pull.giver)}%</b></span></div>
         ) : (
-          <div className="ut-gauge-cap ut-mono"><span><b>You {pct(mine)}</b></span><span><b>{pct(theirs)} {partner}</b></span></div>
+          <div className="ut-gauge-cap"><span><b>You {pct(mine)}%</b></span><span><b>{partner} {pct(theirs)}%</b></span></div>
         )}
         <p className="ut-sub">
           {p.role === 'spectator'
             ? 'The knot gives when they are both past the mark.'
             : 'Hold your end and pull down. The knot gives when you are both past the mark.'}
         </p>
-      </section>
+      </Tag>
     )
   }
 
   return (
-    <section className="ut-hud" aria-label="Box">
-      <div className="ut-roles ut-mono"><span>Step 2 of 3 · Paper</span></div>
+    <Tag as="section" small className="ut-cue ut-hud" aria-label="Box">
+      <p className="ut-roles">Then, the paper.</p>
       <h2 className="ut-hud-title">
-        {p.role === 'recipient' ? 'Peel the paper.' : <><em>{p.to.charAt(0).toUpperCase() + p.to.slice(1)}</em> is unwrapping…</>}
+        {p.role === 'recipient' ? 'Peel the paper.' : `${p.to.charAt(0).toUpperCase() + p.to.slice(1)} is unwrapping…`}
       </h2>
       <div className="ut-peelbar" role="img" aria-label={`${pct(off)} percent of the paper is off`}><i style={{ width: `${off * 100}%` }} /></div>
-      <div className="ut-gauge-cap ut-mono">
+      <div className="ut-gauge-cap">
+        <span>{p.role === 'recipient' ? `Drag across the box. ${p.from.charAt(0).toUpperCase() + p.from.slice(1)} sees every tear.` : 'You see every tear as it happens.'}</span>
         <span><b>{pct(off)}%</b></span>
-        <span>{p.role === 'recipient' ? `Drag across the box · ${p.from} sees every tear` : 'Every tear, live'}</span>
       </div>
-    </section>
+    </Tag>
   )
 }

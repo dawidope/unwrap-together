@@ -45,7 +45,7 @@ export function ConsentStrip(p: {
         {sampleEvenly(clip, 6).map(({ index, frame }) => (
           <li key={index}>
             <img src={frame} alt="" />
-            <span className="ut-mono" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+            <span aria-hidden="true">{index + 1}</span>
           </li>
         ))}
       </ol>
@@ -55,7 +55,7 @@ export function ConsentStrip(p: {
         <>
           <h3>Send your reaction to {p.from}?</h3>
           <p>These 3 seconds were recorded as it opened. Right now they exist only on this device.</p>
-          {phase === 'failed' && <p className="ut-consent-err" role="alert">Couldn’t send — try again.</p>}
+          {phase === 'failed' && <p className="ut-consent-err" role="alert">It did not send. Try again.</p>}
           <div className="ut-consent-row">
             <button type="button" className="ut-btn-s" disabled={phase === 'sending'} onClick={remove}>Delete it</button>
             <button type="button" className="ut-btn-s" disabled={phase === 'sending'} onClick={() => void send()}>

@@ -9,7 +9,7 @@ export function Letterbox(p: { on: boolean; slow: boolean }): JSX.Element {
     <div className={p.on ? 'ut-letterbox ut-in' : 'ut-letterbox'} aria-hidden="true">
       <div className="ut-bar-top" />
       <div className="ut-bar-bottom">
-        <span className={p.slow ? 'ut-speed ut-mono ut-show' : 'ut-speed ut-mono'}>0.1×</span>
+        <span className={p.slow ? 'ut-speed ut-show' : 'ut-speed'}>Slow motion, 0.1×</span>
       </div>
     </div>
   )

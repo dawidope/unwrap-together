@@ -49,7 +49,7 @@ const FLOOR_BAND = FLOOR_Y + 0.003
 const FLOOR_LIFT = 0.00022
 
 /** Height of the middle of the knot, in the box's own space. */
-export const KNOT_Y = HULL.h + 0.052
+const KNOT_Y = HULL.h + 0.052
 /** Height at which the tails come out from under the knot. */
 const ANCHOR_Y = HULL.h + 0.034
 /** A tail, from the knot to its end, while nobody pulls. */

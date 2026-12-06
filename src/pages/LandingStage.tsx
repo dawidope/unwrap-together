@@ -2,9 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { Box } from '../scene/box/Box'
 import { Stage, type Framing } from '../scene/Stage'
-import { getQualityTier } from '../scene/quality'
 import { Turntable } from '../scene/Turntable'
-import { TagTwine } from '../scene/twine/TagTwine'
 
 const nothing = () => undefined
 
@@ -47,14 +45,11 @@ export default function LandingStage(p: {
 }) {
   const reserve = p.layout === 'above' && p.reserveBottom ? Math.round(p.reserveBottom) : 0
   const framing = useMemo(() => (reserve ? aboveTag(reserve) : p.layout === 'beside' ? beside : p.layout === 'above' ? above : byWidth), [reserve, p.layout])
-  const low = useMemo(() => getQualityTier() === 'low', [])
-  const still = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, [])
   return (
     <Stage set="day" dim={0} festive="hero" framing={framing}>
       <Turntable turning>
         <Box role="spectator" look="bone-cinnabar" interactive={false} onPull={nothing} onPeel={nothing} onRevealDone={nothing} />
       </Turntable>
-      <TagTwine low={low} still={still} />
       <Drawn then={p.onReady} />
     </Stage>
   )

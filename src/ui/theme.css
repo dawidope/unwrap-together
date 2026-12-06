@@ -147,9 +147,9 @@ a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
 .ut-hero-obj svg{display:block;width:100%;height:100%;overflow:visible}
 .ut-land-screen>.ut-print{z-index:1;opacity:.9;-webkit-mask-image:radial-gradient(100% 44% at 50% 37%,transparent 62%,#000 100%);mask-image:radial-gradient(100% 44% at 50% 37%,transparent 62%,#000 100%)}
 .ut-land-twine{position:absolute;inset:0;z-index:3;pointer-events:none}
-/* The card is cut away under the eyelet a little wider than the hole (the brass ring covers the rest), so no card shows inside the ring. */
-/* The landing's tag is tied on: its eyelet is a real hole (the scene's twine shows through it, see LandingTwine), and a loop of the
-   same twine comes through the hole and over the top edge of the card. */
+/* The landing's tag is tied on. Its eyelet is a real hole: the card is cut away under it a little wider than the hole (the brass ring
+   covers the rest). Two strands of twine come out of the hole and over the top edge of the card: the same stripe as the twine
+   elsewhere, shaded as a round cord. */
 .ut-land-tag{--hole:transparent}
 .ut-land-tag>.ut-tag-card{-webkit-mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.2),#000 calc(var(--eye)*.2 + .7px));
   mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.2),#000 calc(var(--eye)*.2 + .7px))}
@@ -201,7 +201,13 @@ a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
   .ut-hero-obj{left:69%;top:28%;height:48%}
   .ut-land-screen>.ut-print{-webkit-mask-image:radial-gradient(46% 58% at 69% 52%,transparent 58%,#000 100%),linear-gradient(#000 72%,transparent 96%);mask-image:radial-gradient(46% 58% at 69% 52%,transparent 58%,#000 100%),linear-gradient(#000 72%,transparent 96%);-webkit-mask-composite:source-in;mask-composite:intersect}
   .ut-land-nav{right:48px;top:22px}
-  .ut-land-tag{margin:0;transform:rotate(-2.6deg);transform-origin:50% 38px;--cut:64px;--tag-top:78px;--tag-x:40px;--tag-b:34px;--eye:34px;--eye-top:22px}
+  /* Beside the gift the tag hangs from the top of the screen: one strand runs straight up from the hole and off the top (`--hang` is how
+     far down the eyelet is; LandingTwine measures it), the other is the short end of the loop. The card hangs a little askew about its
+     eyelet; on arrival tag and twine swing once about the point at the top, and settle. */
+  .ut-land-tag{margin:0;--tilt:-2.6deg;--hang:240px;transform:rotate(var(--tilt));transform-origin:50% calc(var(--eye-top) + var(--eye)/2);
+    animation:hang 2.8s .12s both;--cut:64px;--tag-top:78px;--tag-x:40px;--tag-b:34px;--eye:34px;--eye-top:22px}
+  .ut-land-tag>.ut-eyelet::before{height:calc(var(--hang) + 60px);transform:rotate(calc(var(--tilt)*-1));border-radius:0 0 1.5px 1.5px}
+  .ut-land-tag>.ut-eyelet::after{transform:rotate(15deg)}
   .ut-land-tag .ut-wordmark{font-size:20px;margin-bottom:14px}
   .ut-h-land{font-size:60px;line-height:1.02;margin-bottom:18px}
   .ut-lede{font-size:18px;line-height:1.48}
@@ -648,4 +654,14 @@ button.ut-cam{cursor:pointer}
 @keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes expose{from{opacity:0;filter:brightness(.82)}to{opacity:1;filter:none}}
 @keyframes exposeType{from{opacity:0}to{opacity:1}}
+/* A tag on a string, let go a little to one side: it swings about the top of its twine and comes to rest. */
+@keyframes hang{
+  0%{opacity:0;transform:translateY(calc(var(--hang)*-1)) rotate(2.8deg) translateY(var(--hang)) rotate(var(--tilt));animation-timing-function:ease-in-out}
+  10%{opacity:1}
+  27%{transform:translateY(calc(var(--hang)*-1)) rotate(-1.6deg) translateY(var(--hang)) rotate(var(--tilt));animation-timing-function:ease-in-out}
+  50%{transform:translateY(calc(var(--hang)*-1)) rotate(.85deg) translateY(var(--hang)) rotate(var(--tilt));animation-timing-function:ease-in-out}
+  71%{transform:translateY(calc(var(--hang)*-1)) rotate(-.4deg) translateY(var(--hang)) rotate(var(--tilt));animation-timing-function:ease-in-out}
+  88%{transform:translateY(calc(var(--hang)*-1)) rotate(.15deg) translateY(var(--hang)) rotate(var(--tilt));animation-timing-function:ease-in-out}
+  100%{opacity:1;transform:translateY(calc(var(--hang)*-1)) rotate(0deg) translateY(var(--hang)) rotate(var(--tilt))}
+}
 @media (prefers-reduced-motion:reduce){.ut *,.ut *::before,.ut *::after,.ut{animation:none!important;transition:none!important}}

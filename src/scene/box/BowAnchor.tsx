@@ -16,6 +16,9 @@ export function BowAnchor(p: { position: [number, number, number]; tied(): boole
   useFrame(({ camera, size }) => {
     const g = knot.current
     if (!g || !p.tied()) return bowAnchor.set(0, 0, false)
+    // The camera rig may have moved the camera this frame, after its matrices were last worked out:
+    // bring them up to date, or the twine would trail the knot by a frame.
+    camera.updateMatrixWorld()
     g.getWorldPosition(at).project(camera)
     // Behind the camera or off the canvas there is nothing to tie to.
     const seen = at.z > -1 && at.z < 1 && Math.abs(at.x) <= 1 && Math.abs(at.y) <= 1

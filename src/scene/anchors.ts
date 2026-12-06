@@ -42,13 +42,17 @@ const STEP = 0.25
 
 export function createAnchor(): AnchorStore {
   const value: ScreenAnchor = { x: 0, y: 0, visible: false }
-  const listeners = new Set<(anchor: Readonly<ScreenAnchor>) => void>()
+  // A new array on every change of who listens, so telling them is a plain loop: nothing is
+  // allocated per frame, and a listener may unsubscribe while being told.
+  let listeners: readonly ((anchor: Readonly<ScreenAnchor>) => void)[] = []
   return {
     get: () => value,
     subscribe(listener) {
-      listeners.add(listener)
+      listeners = [...listeners, listener]
       listener(value)
-      return () => void listeners.delete(listener)
+      return () => {
+        listeners = listeners.filter((l) => l !== listener)
+      }
     },
     set(x, y, visible) {
       if (!visible) {
@@ -61,7 +65,8 @@ export function createAnchor(): AnchorStore {
         value.y = y
         value.visible = true
       }
-      for (const listener of listeners) listener(value)
+      const told = listeners
+      for (let i = 0; i < told.length; i++) told[i](value)
     },
   }
 }

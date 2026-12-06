@@ -79,15 +79,12 @@ export function Dressing(p: { detail: number }): JSX.Element {
       // Silvered glass: it mirrors the softboxes, so each bauble carries the key light as one long highlight.
       still(fused(glass), new MeshStandardMaterial({ vertexColors: true, roughness: 0.13, metalness: 0.88 })),
     ]
-    {
-      const satin = studioAlbedo('#A8301E', 1.1)
-      out.push(
-        still(
-          looseRibbon({ points: RIBBON, width: 0.1, satin }),
-          new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: DoubleSide }),
-        ),
-      )
-    }
+    out.push(
+      still(
+        looseRibbon({ points: RIBBON, width: 0.1, satin: studioAlbedo('#A8301E', 1.1) }),
+        new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: DoubleSide }),
+      ),
+    )
     return out
   }, [p.detail])
 

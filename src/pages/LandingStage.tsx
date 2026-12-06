@@ -17,18 +17,25 @@ function Drawn(p: { then?(): void }) {
 
 /**
  * Where the gift sits on the landing page. The canvas fills the first screen and the tag is laid
- * over it: on a wide screen the tag takes the left two fifths, so the gift stands to the right of
- * it; on a phone the tag is the bottom sheet, so the gift stands above it.
+ * over it.
+ * - `beside`: the tag takes the left two fifths, so the gift stands to the right of it.
+ * - `above`: the tag is the bottom sheet, so the gift stands above it.
  */
-function besideTheTag(width: number, height: number): Framing {
-  if (width > height) return { x: 0.69, y: 0.52, tall: 0.5, wide: 0.42 }
-  return { x: 0.5, y: 0.37, tall: 0.4, wide: 0.86 }
-}
+export type LandingLayout = 'beside' | 'above'
+
+const beside = (): Framing => ({ x: 0.69, y: 0.52, tall: 0.5, wide: 0.42 })
+const above = (): Framing => ({ x: 0.5, y: 0.37, tall: 0.4, wide: 0.86 })
+/** Without word from the page: beside the tag from 1080 px wide, as the page's own layout switches, and only on a wide canvas. */
+const byWidth = (width: number, height: number): Framing => (width >= 1080 && width > height ? beside() : above())
 
 /** The live studio for the landing page: the day set and the wrapped box, tied and untouched, turning slowly, with a sprig of fir and a bauble beside it. */
-export default function LandingStage(p: { onReady?(): void }) {
+export default function LandingStage(p: {
+  onReady?(): void
+  /** Which layout the page is in. The page knows its own breakpoint; left out, 1080 px is assumed. */
+  layout?: LandingLayout
+}) {
   return (
-    <Stage set="day" dim={0} festive="hero" framing={besideTheTag}>
+    <Stage set="day" dim={0} festive="hero" framing={p.layout === 'beside' ? beside : p.layout === 'above' ? above : byWidth}>
       <Turntable turning>
         <Box role="spectator" look="bone-cinnabar" interactive={false} onPull={nothing} onPeel={nothing} onRevealDone={nothing} />
       </Turntable>

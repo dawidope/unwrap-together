@@ -42,3 +42,18 @@ describe('a screen anchor', () => {
     expect(heard).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a listener that leaves while being told', () => {
+  it('does not stop the others from hearing', () => {
+    const anchor = createAnchor()
+    const second = vi.fn()
+    let off: (() => void) | undefined
+    // Leaves the second time it is told: the first time is the call at subscription.
+    off = anchor.subscribe((a) => {
+      if (a.visible) off?.()
+    })
+    anchor.subscribe(second)
+    anchor.set(9, 9, true)
+    expect(second).toHaveBeenCalledTimes(2)
+  })
+})

@@ -9,7 +9,6 @@ function StillLife() {
   return (
     <div className="ut-hero-obj">
       <BoxArt viewBox="40 150 360 320" />
-      <div className="ut-crop" />
     </div>
   )
 }
@@ -26,10 +25,10 @@ class OrStill extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 /**
- * The landing's subject: the gift on the seamless backdrop, under one soft key light, turning slowly.
+ * The landing's subject: the gift on the sheet of wrapping paper, under one soft key light, turning slowly.
  *
  * `.ut-hero` is the full-bleed layer behind the landing's first screen; `.ut-hero-stage` places the
- * live studio so its subject sits low centre on phones and right of the headline on desktop. The CSS
+ * live studio so its subject sits above the tag on phones and right of it on desktop. The CSS
  * backdrop stays underneath, so the page has its light before the canvas arrives.
  * Needs <SetArtDefs /> mounted on the page (for the fallback drawing).
  */
@@ -45,7 +44,6 @@ export function LandingHero() {
           <div className="ut-hero-stage"><LandingStage onReady={() => setLive(true)} /></div>
         </Suspense>
       </OrStill>
-      <span className="ut-hero-cap ut-mono">Plate I · Bone paper, cinnabar satin</span>
     </div>
   )
 }

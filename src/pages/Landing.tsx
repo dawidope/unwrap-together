@@ -1,8 +1,10 @@
 import QRCode from 'qrcode'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
-import { PinataArt, SetArtDefs } from '../ui/SetArt'
+import { SetArtDefs } from '../ui/SetArt'
+import { Tag } from '../ui/Tag'
 import { LandingHero } from './LandingHero'
+import { LandingTwine } from './LandingTwine'
 import { startFresh } from '../lib/startFresh'
 
 /** A real QR for the demo, so a judge at a desk can take the other end on their phone. */
@@ -15,8 +17,9 @@ function DemoQr() {
     return { d, size: modules.size }
   }, [])
   return (
-    <svg viewBox={`-1 -1 ${path.size + 2} ${path.size + 2}`} fill="#1C1A17" role="img" aria-label="QR code that opens the demo on your phone">
-      <path d={path.d} />
+    <svg viewBox={`-2 -2 ${path.size + 4} ${path.size + 4}`} role="img" aria-label="QR code that opens the demo on your phone" shapeRendering="crispEdges">
+      <rect x="-2" y="-2" width={path.size + 4} height={path.size + 4} fill="#FBF6EC" />
+      <path d={path.d} fill="#1E1B18" />
     </svg>
   )
 }
@@ -28,71 +31,63 @@ export default function Landing() {
 
       <div className="ut-land-screen">
         <LandingHero />
+        <div className="ut-print" aria-hidden="true" />
+        <LandingTwine />
 
-        <Link className="ut-plate2" to="/demo" aria-label="Try the piñata demo">
-          <div className="ut-pic ut-set-eve"><PinataArt viewBox="15 20 360 460" slice sway /></div>
-          <p className="ut-mono">Plate II · Or break a posada star</p>
-        </Link>
+        <nav className="ut-land-nav" aria-label="On this page">
+          <a href="#how">How it works</a>
+          <a className="ut-d-only" href="#server">Under the hood</a>
+        </nav>
 
-        <div className="ut-land-first">
-          <header className="ut-wordmark">
-            <span>Unwrap <em>Together</em></span>
-            <nav>
-              <a href="#how">How it works</a>
-              <a className="ut-d-only" href="#server">Under the hood</a>
-              <Link className="ut-d-only ut-cta" to="/new" onClick={startFresh}>Wrap a gift</Link>
-            </nav>
-          </header>
-
-          <div className="ut-land-copy">
-            <h1 className="ut-h-land">Some gifts take <em>two</em> to&nbsp;open.</h1>
-            <p className="ut-lede">
-              Send a photo and a few words by link. Then open it together, live
-              <span className="ut-m-only">, from wherever you both are.</span>
-              <span className="ut-d-only">: you both pull the ribbon, they tear the paper, you watch every rip from another city.</span>
-            </p>
-            <div className="ut-grow" />
-            <div className="ut-plate-cap ut-mono"><span>Plate I · A gift, unopened</span><span>Bone &amp; cinnabar</span></div>
-            <div className="ut-stack">
-              <Link className="ut-btn ut-btn-ink" to="/demo">
-                <span>Try it now<small><span className="ut-m-only">2 minutes · we lend you a partner</span><span className="ut-d-only">2 minutes · no account</span></small></span><span className="ut-arrow">→</span>
-              </Link>
-              <Link className="ut-btn ut-btn-line" to="/new" onClick={startFresh}><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
-            </div>
-            <div className="ut-foot ut-mono">
-              <Link className="ut-textlink" to="/demo?mode=box"><span>or try the Box →</span></Link>
-              <span>Free · No account</span>
-            </div>
+        <Tag className="ut-land-tag">
+          <span className="ut-wordmark">Unwrap Together</span>
+          <h1 className="ut-h-land">Some gifts take two to open.</h1>
+          <p className="ut-lede">
+            Send a photo and a few words by link. Then open it together, live, from two different cities
+            <span className="ut-d-only">: you both pull the ribbon, or one of you holds the rope while the other swings</span>.
+          </p>
+          <hr className="ut-rule" />
+          <div className="ut-land-row">
+            <Link className="ut-btn ut-btn-red" to="/demo">
+              Try it now<small>Two minutes. An elf takes the other end.</small>
+            </Link>
+            <Link className="ut-btn ut-btn-line" to="/new" onClick={startFresh}>
+              Wrap a gift<small>Free, no account.</small>
+            </Link>
           </div>
-        </div>
-
-        <section className="ut-rail" id="server" aria-labelledby="server-h">
-          <h5 id="server-h">How Netlify Server powers this</h5>
-          <div><b><i>01</i>One room per gift</b>A live WebSocket room holds both of you, the phase and every tear, so you see the same paper.</div>
-          <div><b><i>02</i>The server makes the calls</b>It seats the two of you, releases the ribbon, rules on every piñata hit and seeds the burst so both screens match.</div>
-          <div><b><i>03</i>Faces pass through</b>Camera flipbooks are relayed live, a few frames a second, and never stored.</div>
-          <div className="ut-qr">
-            <DemoQr />
-            <span><b>Alone? We’ll lend you an elf.</b>A stand-in holds the other end. Scan to try it on your phone.</span>
+          <div className="ut-land-also">
+            <Link className="ut-textlink" to="/demo?mode=box">Try the box instead</Link>
           </div>
-        </section>
+        </Tag>
       </div>
 
       <section className="ut-how" id="how" aria-labelledby="how-h">
-        <h2 id="how-h">How it <em>works</em></h2>
-        <span className="ut-mono">Three steps · two people</span>
-        <ol>
-          <li><b><i>01</i>Wrap</b>A photo, a few words in your own hand, and a choice: a box tied with ribbon, or a posada star on a rope.</li>
-          <li><b><i>02</i>Send</b>You get two links. A gift tag for them, a key card for you. No accounts, nothing to install.</li>
-          <li><b><i>03</i>Open together</b>It only opens when you are both there. Pull the ribbon as one, or hold the rope while they swing.</li>
+        <h2 id="how-h">How it works</h2>
+        <ol className="ut-steps">
+          <li><span className="ut-step-n" aria-hidden="true">1</span><h3>Wrap</h3>Add a photo and a few words in your own hand. Choose how it opens: a box tied with ribbon, or a posada star on a rope.</li>
+          <li><span className="ut-step-n" aria-hidden="true">2</span><h3>Send</h3>You get two links: a tag for them and a key tag for you. There are no accounts and nothing to install.</li>
+          <li><span className="ut-step-n" aria-hidden="true">3</span><h3>Open together</h3>It only opens when you are both there. Pull the ribbon at the same time, or hold the rope while they swing.</li>
         </ol>
-        <div className="ut-stack">
-          <Link className="ut-btn ut-btn-ink" to="/new" onClick={startFresh}><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
-        </div>
+        <Link className="ut-btn ut-btn-red" to="/new" onClick={startFresh}>Wrap a gift</Link>
       </section>
 
-      <footer className="ut-colophon ut-mono">
-        <span>Unwrap Together · Made for Netlify Unwrapped 2026</span>
+      <section className="ut-server" id="server" aria-labelledby="server-h">
+        <Tag>
+          <h2 id="server-h">How Netlify Server powers this</h2>
+          <div className="ut-facts">
+            <div><h3>One room per gift</h3><p>A live WebSocket room holds both of you, the phase and every tear, so you see the same paper.</p></div>
+            <div><h3>The server makes the calls</h3><p>It seats the two of you, releases the ribbon, rules on every piñata hit and seeds the burst so both screens match.</p></div>
+            <div><h3>It connects your faces</h3><p>The room passes the handshake for live video and voice, which then run device to device. Nothing is stored.</p></div>
+          </div>
+          <div className="ut-qr">
+            <DemoQr />
+            <span><b>Alone? We’ll lend you an elf.</b>A stand-in on the server holds the other end. Scan to try it on your phone.</span>
+          </div>
+        </Tag>
+      </section>
+
+      <footer className="ut-colophon">
+        <span>Unwrap Together, made for Netlify Unwrapped 2026</span>
         <span>Live on Netlify Server</span>
       </footer>
     </main>

@@ -22,17 +22,14 @@ const CONES = [
   { x: 1.66, z: 0.56, yaw: -0.4, length: 0.26, seed: 13 },
 ]
 const BAUBLES = [
-  { x: -0.72, z: 1.04, radius: 0.125, lean: 1.0, turn: 0.7, glass: 'cinnabar' },
+  { x: -0.72, z: 1.04, radius: 0.125, lean: 1.0, turn: 0.7, glass: 'red' },
   { x: -0.9, z: 1.42, radius: 0.08, lean: 1.25, turn: 2.6, glass: 'brass' },
   { x: 0.86, z: 1.12, radius: 0.1, lean: 0.9, turn: -0.5, glass: 'bone' },
-  { x: 1.5, z: 0.95, radius: 0.07, lean: 1.3, turn: 1.9, glass: 'cinnabar' },
+  { x: 1.5, z: 0.95, radius: 0.07, lean: 1.3, turn: 1.9, glass: 'red' },
+  { x: 1.02, z: 1.38, radius: 0.065, lean: 1.1, turn: 0.3, glass: 'red' },
+  { x: -1.62, z: 0.62, radius: 0.095, lean: 0.8, turn: -1.2, glass: 'bone' },
+  { x: 2.02, z: 0.72, radius: 0.085, lean: 1.2, turn: 2.2, glass: 'brass' },
 ] as const
-/**
- * The landing page has the gift alone with one sprig and one bauble, to its right in front: its
- * headline and caption are printed to the left.
- */
-const HERO_SPRIGS = [{ x: 1.1, z: 0.9, yaw: -2.53, length: 0.74, seed: 11 }]
-const HERO_BAUBLES = [{ x: 0.8, z: 1.02, radius: 0.125, lean: 1.0, turn: 2.4, glass: 'cinnabar' }] as const
 /** A loose end of ribbon, off to the right where a wide screen has room for it. */
 const RIBBON: readonly (readonly [number, number])[] = [
   [1.22, 1.5],
@@ -41,9 +38,9 @@ const RIBBON: readonly (readonly [number, number])[] = [
   [2.06, 1.24],
 ]
 
-/** The glass of the baubles, as mirror colours: cinnabar, brass and bone, the palette of the set. */
+/** The glass of the baubles, as mirror colours: the red of the twine, brass and bone. */
 const GLASS = {
-  cinnabar: new Color('#B8321F'),
+  red: new Color('#C7352B'),
   brass: new Color('#C39A4E'),
   bone: new Color('#E9E2D4'),
 }
@@ -53,20 +50,21 @@ const GLASS = {
  * static meshes, built once. They are plain geometry on the shadow-casting layer, so the studio's
  * ground shadow sets them on the paper; nothing here takes a pointer.
  */
-export function Dressing(p: { hero: boolean; detail: number }): JSX.Element {
+export function Dressing(p: { detail: number }): JSX.Element {
   const meshes = useMemo(() => {
-    // Needles catch little light each: they are given a lighter green than the fir they show as.
-    const green = studioAlbedo('#4E7350', 1.2, 0.02)
+    // The paper under them is spruce green, so the sprigs are the pale, silvery green of a noble
+    // fir, lighter than the sheet; needles catch little light each, so lighter still.
+    const green = studioAlbedo('#A9C7A4', 1.2, 0.02)
     const bark = studioAlbedo('#6E5138', 1.2, 0.02)
     const wood = studioAlbedo('#7A5638', 1.2, 0.02)
     const woodTip = studioAlbedo('#A98560', 1.2, 0.02)
     const brass = new Color('#B8924A')
 
     const matte: BufferGeometry[] = []
-    for (const s of p.hero ? HERO_SPRIGS : SPRIGS) matte.push(placed(firSprig({ length: s.length, seed: s.seed, green, bark }), s.x, s.z, s.yaw))
-    for (const c of p.hero ? [] : CONES) matte.push(placed(pineCone({ length: c.length, seed: c.seed, wood, tip: woodTip }), c.x, c.z, c.yaw))
+    for (const s of SPRIGS) matte.push(placed(firSprig({ length: s.length, seed: s.seed, green, bark }), s.x, s.z, s.yaw))
+    for (const c of CONES) matte.push(placed(pineCone({ length: c.length, seed: c.seed, wood, tip: woodTip }), c.x, c.z, c.yaw))
 
-    const glass = (p.hero ? HERO_BAUBLES : BAUBLES).map((b) =>
+    const glass = BAUBLES.map((b) =>
       placed(bauble({ radius: b.radius, lean: b.lean, turn: b.turn, glass: GLASS[b.glass], brass, detail: p.detail }), b.x, b.z, 0),
     )
 
@@ -81,7 +79,7 @@ export function Dressing(p: { hero: boolean; detail: number }): JSX.Element {
       // Silvered glass: it mirrors the softboxes, so each bauble carries the key light as one long highlight.
       still(fused(glass), new MeshStandardMaterial({ vertexColors: true, roughness: 0.13, metalness: 0.88 })),
     ]
-    if (!p.hero) {
+    {
       const satin = studioAlbedo('#A8301E', 1.1)
       out.push(
         still(
@@ -91,7 +89,7 @@ export function Dressing(p: { hero: boolean; detail: number }): JSX.Element {
       )
     }
     return out
-  }, [p.hero, p.detail])
+  }, [p.detail])
 
   useEffect(
     () => () => {

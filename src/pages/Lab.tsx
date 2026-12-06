@@ -35,7 +35,7 @@ function StageLab() {
     }
   }, [])
 
-  const ink = set === 'evening' || dim > 0.5 ? '#EFEAE0' : '#1C1A17'
+  const ink = '#EFEAE0'
 
   return (
     <div style={{ position: 'fixed', inset: 0 }}>
@@ -494,7 +494,7 @@ function BoxLab() {
         </BoxScene>
       </div>
 
-      <div style={{ ...strip, color: dark ? '#EFEAE0' : '#1C1A17' }}>
+      <div style={{ ...strip, color: '#EFEAE0' }}>
         {(['recipient', 'giver', 'spectator'] as const).map((r) => (
           <label key={r}>
             <input type="radio" checked={role === r} onChange={() => setRole(r)} /> {r}

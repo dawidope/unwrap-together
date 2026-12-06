@@ -1,5 +1,4 @@
 import { hexToRgb, type Rgb } from '../agx'
-import type { SetId } from '../theme'
 
 /** One fairy light far behind the subject, as the lens draws it: a disc of light. */
 export interface BokehLight {
@@ -116,11 +115,12 @@ export function layoutBokeh(
 /**
  * How much of the string is on, 0..1.
  *
- * With the lights of the studio up only a few bulbs show, faintly; as they go down (`dim` → 1)
- * the whole string comes on. Once the gift is in the light (`warm` → 1) a few more stay on than before.
+ * With the lights of the studio up most of the string already glows against the green paper; as
+ * they go down (`dim` → 1) the rest comes on. Once the gift is in the light (`warm` → 1) a few
+ * more stay on than before. The landing page (`hero`) keeps a fuller string: it never dims.
  */
 export function bokehLevel(dim: number, warm: number, hero: boolean): number {
-  const base = hero ? 0.4 : 0.34 + 0.2 * warm
+  const base = hero ? 0.72 : 0.5 + 0.2 * warm
   return base + (1 - base) * dim
 }
 
@@ -131,10 +131,9 @@ export function bulbGain(rank: number, level: number): number {
 }
 
 /**
- * Light added to bright paper hardly shows, so with the studio lit the bulbs that are on are
- * driven harder: a faint warm disc on the day set, a clear one on the evening set.
+ * The lit paper is lighter than the dimmed, so with the studio lit the bulbs are driven a little
+ * harder to show as clearly against it.
  */
-export function bokehDrive(set: SetId, dim: number): number {
-  const lit = set === 'day' ? 2.6 : 1.1
-  return lit + (1 - lit) * dim
+export function bokehDrive(dim: number): number {
+  return 1.25 - 0.25 * dim
 }

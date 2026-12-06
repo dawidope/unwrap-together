@@ -166,7 +166,8 @@ export function Lid(p: {
     const pool = new Mesh(
       new PlaneGeometry(5, 5).rotateX(-Math.PI / 2),
       new ShaderMaterial({
-        uniforms: { uLight: { value: new Color(sceneTheme.lidLight) }, uPower: { value: 0 } },
+        // Light on the paper takes the colour of the paper.
+        uniforms: { uLight: { value: new Color(sceneTheme.lidLight).multiply(new Color(sceneTheme.paperBounce)).multiplyScalar(1.6) }, uPower: { value: 0 } },
         vertexShader: /* glsl */ `
           varying vec2 vAt;
           void main() {

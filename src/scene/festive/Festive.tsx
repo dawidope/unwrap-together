@@ -34,7 +34,7 @@ export const festiveOff = (): boolean => new URLSearchParams(location.search).ge
  *   when they come back up for the reveal.
  *
  * It reads the Stage's `dim` and nothing else: lights down is the opening, lights back up is the
- * reveal. `hero` is the lighter dressing of the landing page: one sprig, one bauble, a few lights,
+ * reveal. `hero` is the landing page: the same dressing and lights, lighter snow,
  * and no sound.
  */
 export function Festive(p: {
@@ -84,7 +84,9 @@ export function Festive(p: {
 
   useFrame(({ size }) => {
     const d = dim.current
-    level.current = MathUtils.lerp(1, sceneTheme.dimTo, d)
+    // Against the green paper every flake shows, lit or not, so the snow is kept as quiet with the
+    // lights up as it is with them down.
+    level.current = MathUtils.lerp(0.66, sceneTheme.dimTo, d)
 
     const l = lights.current
     const resized = l.width !== size.width || l.height !== size.height
@@ -110,7 +112,7 @@ export function Festive(p: {
     l.dim = d
     l.warm = warm.current
     const on = bokehLevel(d, warm.current, p.hero)
-    const drive = bokehDrive(p.set, d) * (p.hero ? 0.8 : 1)
+    const drive = bokehDrive(d)
     const w = warm.current
     for (let i = 0; i < BOKEH_MAX; i++) {
       const b = l.list[i]
@@ -139,7 +141,7 @@ export function Festive(p: {
 
   return (
     <>
-      <Dressing hero={p.hero} detail={p.tier === 'high' ? 32 : 20} />
+      <Dressing detail={p.tier === 'high' ? 32 : 20} />
       <Snow
         count={Math.round(FLAKES * scale * (p.hero ? 0.6 : 1))}
         beamFrom={p.beamFrom}

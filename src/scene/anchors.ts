@@ -11,6 +11,11 @@
  *   once the ribbon has been pulled off, on the piñata, and when no box is mounted; `x` and `y`
  *   then keep their last values.
  *
+ * `tagAnchor` runs the other way: the page writes where the eyelet of its tag is, in the same
+ * units (CSS px from the top left of the Stage's canvas), and the scene hangs the far end of its
+ * twine there, behind the tag (see `twine/TagTwine.tsx`). `visible` false means there is no eyelet
+ * to tie to (no tag on this screen, or a layout that has no twine).
+ *
  * It is a store, not React state: nothing re-renders when it changes. Read it in an animation
  * frame, or subscribe and write the numbers straight into the DOM:
  *
@@ -73,3 +78,6 @@ export function createAnchor(): AnchorStore {
 
 /** The knot of the bow on the wrapped box, on the screen. */
 export const bowAnchor: AnchorStore = createAnchor()
+
+/** The eyelet of the page's tag, on the screen: written by the page, read by the scene's twine. */
+export const tagAnchor: AnchorStore = createAnchor()

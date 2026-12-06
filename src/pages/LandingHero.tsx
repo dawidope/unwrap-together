@@ -5,7 +5,7 @@ import { BoxArt } from '../ui/SetArt'
 const LandingStage = lazy(() => import('./LandingStage'))
 
 /** The condition under which theme.css lays the tag to the left of the gift; the scene frames the gift to match. */
-const BESIDE = '(min-width:1080px) and (orientation:landscape)'
+export const BESIDE = '(min-width:1080px) and (orientation:landscape)'
 
 function useBeside(): boolean {
   const [beside, setBeside] = useState(() => matchMedia(BESIDE).matches)

@@ -6,22 +6,24 @@ export interface TwineHandle {
 }
 
 /**
- * A length of red-and-white baker's twine along an SVG path: a red strand with white dashes over it.
+ * A length of red-and-white baker's twine along an SVG path: a red strand with white dashes over it,
+ * a darker edge under it and a thin light along it, so it reads as a round cord.
  * Strokes keep their width whatever the box is stretched to, so `stretch` lets a short path span any width.
  */
 export function Twine(p: { d?: string; viewBox?: string; stretch?: boolean; className?: string; ref?: Ref<TwineHandle> }): JSX.Element {
-  const a = useRef<SVGPathElement>(null)
-  const b = useRef<SVGPathElement>(null)
+  const svg = useRef<SVGSVGElement>(null)
   useImperativeHandle(p.ref, () => ({
     set(d) {
-      a.current?.setAttribute('d', d)
-      b.current?.setAttribute('d', d)
+      const paths = svg.current?.children
+      if (paths) for (let i = 0; i < paths.length; i++) paths[i].setAttribute('d', d)
     },
   }), [])
   return (
-    <svg className={p.className ? `ut-twine ${p.className}` : 'ut-twine'} viewBox={p.viewBox} preserveAspectRatio={p.stretch ? 'none' : undefined} aria-hidden="true">
-      <path ref={a} className="ut-twine-a" d={p.d} />
-      <path ref={b} className="ut-twine-b" d={p.d} />
+    <svg ref={svg} className={p.className ? `ut-twine ${p.className}` : 'ut-twine'} viewBox={p.viewBox} preserveAspectRatio={p.stretch ? 'none' : undefined} aria-hidden="true">
+      <path className="ut-twine-e" d={p.d} />
+      <path className="ut-twine-a" d={p.d} />
+      <path className="ut-twine-b" d={p.d} />
+      <path className="ut-twine-c" d={p.d} />
     </svg>
   )
 }

@@ -82,8 +82,11 @@
 /* ───────── twine ───────── */
 .ut-twine{display:block;overflow:visible;pointer-events:none;filter:drop-shadow(0 2px 1.5px rgba(4,20,14,.5))}
 .ut-twine path{fill:none;stroke-width:4;vector-effect:non-scaling-stroke}
+/* A round cord, not a flat line: a darker edge under the strand, the white twist over it, a thin light along the top. */
+.ut-twine-e{stroke:#7C1B14;stroke-width:5.2!important;stroke-linecap:round}
 .ut-twine-a{stroke:var(--twine);stroke-linecap:round}
-.ut-twine-b{stroke:var(--cream);stroke-dasharray:5 7;stroke-linecap:butt}
+.ut-twine-b{stroke:#F3EDE0;stroke-dasharray:4.5 6.5;stroke-linecap:butt}
+.ut-twine-c{stroke:rgba(255,255,255,.34);stroke-width:1.1!important;stroke-linecap:round}
 
 /* ───────── buttons ───────── */
 .ut-btn{min-height:56px;width:100%;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:8px 20px 9px;border-radius:6px;
@@ -144,7 +147,17 @@ a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
 .ut-hero-obj svg{display:block;width:100%;height:100%;overflow:visible}
 .ut-land-screen>.ut-print{z-index:1;opacity:.9;-webkit-mask-image:radial-gradient(100% 44% at 50% 37%,transparent 62%,#000 100%);mask-image:radial-gradient(100% 44% at 50% 37%,transparent 62%,#000 100%)}
 .ut-land-twine{position:absolute;inset:0;z-index:3;pointer-events:none}
-.ut-land-twine .ut-twine{width:100%;height:100%}
+/* The landing's tag is tied on: its eyelet is a real hole (the scene's twine shows through it, see LandingTwine), and a loop of the
+   same twine comes through the hole and over the top edge of the card. */
+.ut-land-tag{--hole:transparent}
+.ut-land-tag>.ut-tag-card{-webkit-mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.15),#000 calc(var(--eye)*.15 + .7px));
+  mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.15),#000 calc(var(--eye)*.15 + .7px))}
+.ut-land-tag>.ut-eyelet::before,.ut-land-tag>.ut-eyelet::after{content:"";position:absolute;left:50%;bottom:50%;width:4.6px;margin-left:-2.3px;
+  height:calc(var(--eye-top) + var(--eye)/2 + 1px);border-radius:2px 2px 1.5px 1.5px;transform-origin:50% 100%;
+  background:linear-gradient(90deg,rgba(40,10,6,.4),transparent 36%,rgba(255,255,255,.24) 54%,rgba(40,10,6,.34)),repeating-linear-gradient(-58deg,var(--twine) 0 3.1px,#F3EDE0 3.1px 6.2px);
+  box-shadow:1.5px 1px 2px rgba(30,20,10,.45)}
+.ut-land-tag>.ut-eyelet::before{transform:rotate(-12deg)}
+.ut-land-tag>.ut-eyelet::after{transform:rotate(10deg)}
 .ut-land-nav{position:absolute;z-index:4;right:calc(14px + var(--safe-r));top:calc(4px + var(--safe-t));display:flex;gap:26px;font-size:15px;font-weight:600;text-shadow:var(--halo)}
 .ut-land-nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
 .ut-land-tag{z-index:2;width:100%;max-width:520px;margin:0 auto;transform:rotate(-1.2deg);animation:exposeType .5s .12s ease-out both;--cut:46px;--tag-top:56px;--tag-x:22px;--tag-b:20px;--eye-top:13px}

@@ -69,15 +69,18 @@ export function useBoxProgress(room: RoomState, you: Role) {
  * The recipient's reaction clip, for the giver. It may arrive minutes after
  * the gift has opened (the recipient decides), so this keeps asking for a
  * while; when the room says it has arrived (`sent`), it is asked for at once.
- * Null until there is one.
+ * `clip` is null until there is one; `gaveUp` once it has asked as often as
+ * it will without getting one (until the room says `sent` again).
  */
-export function useGiverClip(giftId: string, giverKey: string | undefined, active: boolean, sent = false): string[] | null {
+export function useGiverClip(giftId: string, giverKey: string | undefined, active: boolean, sent = false): { clip: string[] | null; gaveUp: boolean } {
   const [clip, setClip] = useState<string[] | null>(null)
+  const [gaveUp, setGaveUp] = useState(false)
   const watch = useRef<ReturnType<typeof watchClip>>(null)
 
   useEffect(() => {
     if (!active || !giverKey) return
-    const w = watchClip({ ask: () => getReaction(giftId, giverKey), onClip: setClip })
+    setGaveUp(false)
+    const w = watchClip({ ask: () => getReaction(giftId, giverKey), onClip: setClip, onGiveUp: () => setGaveUp(true) })
     watch.current = w
     return () => {
       w.stop()
@@ -86,8 +89,10 @@ export function useGiverClip(giftId: string, giverKey: string | undefined, activ
   }, [giftId, giverKey, active])
 
   useEffect(() => {
-    if (sent) watch.current?.nudge()
+    if (!sent || !watch.current) return
+    setGaveUp(false)
+    watch.current.nudge()
   }, [sent])
 
-  return clip
+  return { clip, gaveUp }
 }

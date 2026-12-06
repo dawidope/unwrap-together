@@ -12,6 +12,8 @@ export function watchClip(o: {
   /** The clip, or null while there is none. May reject: asking again will not hurt. */
   ask(): Promise<string[] | null>
   onClip(frames: string[]): void
+  /** It has asked as often as it will (until the next nudge). */
+  onGiveUp?(): void
   every?: number
   tries?: number
 }): { nudge(): void; stop(): void } {
@@ -45,6 +47,8 @@ export function watchClip(o: {
       void ask()
     } else if (tries < most) {
       timer = setTimeout(() => void ask(), every)
+    } else {
+      o.onGiveUp?.()
     }
   }
   void ask()
@@ -70,9 +74,13 @@ export function watchClip(o: {
 
 /**
  * What the giver's tag shows of the reaction: nothing, a print still developing (the room says the
- * clip is on its way, or there but not fetched yet), or the clip playing.
+ * clip is on its way, or there but not fetched yet), or the clip playing. A clip the room says is
+ * there but that could not be fetched, however often it was asked for (`lost`), is nothing again:
+ * the print never develops for ever. (A clip still on its way cannot hang: the room takes "sending"
+ * back when the recipient's page gives up or goes.)
  */
-export function giverClipView(state: ClipState | undefined, clip: readonly string[] | null | undefined): 'none' | 'coming' | 'playing' {
+export function giverClipView(state: ClipState | undefined, clip: readonly string[] | null | undefined, lost = false): 'none' | 'coming' | 'playing' {
   if (clip && clip.length > 0) return 'playing'
-  return state === 'sending' || state === 'sent' ? 'coming' : 'none'
+  if (state === 'sending') return 'coming'
+  return state === 'sent' && !lost ? 'coming' : 'none'
 }

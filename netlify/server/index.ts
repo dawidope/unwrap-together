@@ -16,6 +16,8 @@ const demoPhotoPath = fileURLToPath(new URL('../../server/assets/demo-photo.jpg'
 
 const deps: ApiDeps = {
   store,
+  // Rooms and the API share this one instance: a stored reaction clip is said in its room at once.
+  onReaction: (id) => rooms.clipArrived(id),
   now,
   limiter: new RateLimiter(20, 3_600_000, now),
   demoLimiter: new RateLimiter(120, 3_600_000, now),

@@ -50,7 +50,7 @@ export function useReactionClip(o: {
 
   const discard = useCallback(() => {
     buffer.current?.clear()
-    // Emptied, not unset: the strip stays up to say what happened, holding nothing.
+    // Emptied, not unset: the tag goes on saying what happened to the clip, holding nothing of it.
     setFrames([])
   }, [])
 

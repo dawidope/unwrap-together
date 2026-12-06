@@ -589,37 +589,59 @@ describe('Rooms robustness', () => {
       return { g, giver, rec, last }
     }
 
-    it('the giver hears "sending" then "sent" from the recipient, and only from the recipient', async () => {
+    it('the giver hears "sending" from the recipient only, and "sent" from the upload only', async () => {
       const { g, giver, rec, last } = await opened()
       const watcher = await join(g.id, 'w')
       expect(watcher.msgs()[0]).toMatchObject({ t: 'welcome', you: 'spectator' })
       giver.emitJson({ t: 'clip', state: 'sending' })
-      watcher.emitJson({ t: 'clip', state: 'sent' })
+      watcher.emitJson({ t: 'clip', state: 'sending' })
       await flush()
       expect(last(giver).state.clip).toBe('none')
       rec.emitJson({ t: 'clip', state: 'sending' })
       await flush()
       expect(last(giver).state.clip).toBe('sending')
       rec.emitJson({ t: 'clip', state: 'bogus' })
-      rec.emitJson({ t: 'clip', state: 'sent' })
+      rec.emitJson({ t: 'clip', state: 'sent' }) // a page cannot say so
       await flush()
+      expect(last(giver).state.clip).toBe('sending')
+      await rooms.clipArrived(g.id)
+      expect(last(giver).state.clip).toBe('sent')
+      expect(last(rec).state.clip).toBe('sent')
+      // Written at once, not at the next periodic write.
+      expect((await store.getSnapshot(g.id))?.clip).toBe('sent')
+    })
+
+    it('a recipient page that closes right after the upload: the giver is still told it arrived', async () => {
+      const { g, giver, rec, last } = await opened()
+      rec.emitJson({ t: 'clip', state: 'sending' })
+      await flush()
+      rec.disconnect()
+      await flush()
+      expect(last(giver).state.clip).toBe('none')
+      await rooms.clipArrived(g.id)
       expect(last(giver).state.clip).toBe('sent')
     })
 
-    it('is written to the snapshot, so a giver who comes back to a room loaded afresh is welcomed with it', async () => {
+    it('a room loaded after the clip was stored reads it from the store, whatever its snapshot says', async () => {
       const { g, giver, rec } = await opened()
-      rec.emitJson({ t: 'clip', state: 'sending' })
-      rec.emitJson({ t: 'clip', state: 'sent' })
-      await flush()
-      await vi.advanceTimersByTimeAsync(6000) // the next periodic write
-      expect((await store.getSnapshot(g.id))?.clip).toBe('sent')
-      // Everybody leaves and the room is dropped; the next visit loads it from the snapshot.
       giver.disconnect()
       rec.disconnect()
       await vi.advanceTimersByTimeAsync(61_000)
       expect(rooms.roomCount()).toBe(0)
+      expect((await store.getSnapshot(g.id))?.clip).toBe('none')
+      await rooms.clipArrived(g.id) // no room up: nothing to tell, nothing breaks
+      await store.putReaction(g.id, ['data:image/jpeg;base64,AAAA'])
       const back = await join(g.id, 'g', KEY)
       expect(back.msgs()[0]).toMatchObject({ t: 'welcome', you: 'giver', state: { phase: 'opened', clip: 'sent' } })
+    })
+
+    it('a room loaded with no clip in the store says none', async () => {
+      const { g, giver, rec } = await opened()
+      giver.disconnect()
+      rec.disconnect()
+      await vi.advanceTimersByTimeAsync(61_000)
+      const back = await join(g.id, 'g', KEY)
+      expect(back.msgs()[0]).toMatchObject({ t: 'welcome', state: { clip: 'none' } })
     })
 
     it('a recipient whose page closes in mid-send: the giver is told it is not coming', async () => {

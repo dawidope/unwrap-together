@@ -334,10 +334,10 @@ button.ut-cam{cursor:pointer}
 .ut-camask{align-self:center;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 8px;max-width:min(100%,420px);margin-top:10px;padding:5px 4px 5px 14px;
   pointer-events:auto;background:var(--manila);color:var(--ink);border-radius:3px;transform:rotate(.5deg);
   box-shadow:0 2px 0 rgba(0,0,0,.25),0 12px 20px rgba(4,20,14,.6);animation:exposeType .4s ease-out both}
-/* The rope's rail starts under the slip while it is up. */
 .ut-camask-no svg{display:none}
 @media (max-width:479.98px){.ut-camask-no span{display:none}.ut-camask-no svg{display:block}.ut .ut-camask-no{padding:0}}
-@media not ((min-width:900px) and (orientation:landscape)){.ut-gift:has(.ut-camask) .ut-ropeline,.ut-gift:has(.ut-camask):has(.ut-faces) .ut-ropeline{top:calc(236px + var(--safe-t))}}
+/* The rope's rail starts under the slip while it is up (not on a wide screen, where the slip is nowhere near it). */
+@media not all and (min-width:900px) and (orientation:landscape){.ut-gift:has(.ut-camask) .ut-ropeline,.ut-gift:has(.ut-camask):has(.ut-faces) .ut-ropeline{top:calc(236px + var(--safe-t))}}
 .ut-camask p{font-size:13.5px;font-weight:600;line-height:1.3;text-wrap:balance}
 .ut .ut-camask .ut-btn-s{font-size:14px;padding:0 12px;white-space:nowrap}
 .ut .ut-camask-no{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 8px;font-size:13.5px;font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}

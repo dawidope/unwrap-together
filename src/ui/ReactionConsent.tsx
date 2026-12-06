@@ -12,7 +12,8 @@ type Phase = 'ask' | 'sending' | 'failed' | 'sent' | 'deleted'
  * Nothing is uploaded unless "Send" is tapped, and the two choices carry the same weight: nothing
  * here moves toward either. `onDone` fires once; on 'deleted' the owner should clear its
  * ReactionBuffer too. `onState` says what the room may know: that the clip is on its way, that it
- * arrived, or that sending it failed. Nothing about recording, deciding or deleting.
+ * arrived (the server tells the room that itself; here it only ends this page's part), or that
+ * sending it failed. Nothing about recording, deciding or deleting.
  */
 export function ReactionConsent(p: {
   frames: string[] | null

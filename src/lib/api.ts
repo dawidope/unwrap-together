@@ -58,7 +58,8 @@ export async function createDemo(mode: Mode): Promise<CreatedGift> {
   return readJson<CreatedGift>(await fetch(`/api/demo?mode=${mode}`, { method: 'POST' }))
 }
 
-const REACTION_TIMEOUT_MS = 30_000
+/** A clip is 1 to 3 MB: two minutes lets it through a phone uplink of a few hundred kbit/s. Both screens say it is sending meanwhile. */
+const REACTION_TIMEOUT_MS = 120_000
 
 /** Uploads the recipient's reaction clip (JPEG data URLs). Rejects with ApiError 409 if one was already sent. */
 export async function postReaction(id: string, frames: string[]): Promise<void> {

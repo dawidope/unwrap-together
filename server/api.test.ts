@@ -237,5 +237,22 @@ describe('api', () => {
       // A body that is not JSON is still a plain 400.
       expect((await post('nope')).status).toBe(400)
     })
+
+    it('tells the room a clip is stored: on the upload, and on a second one that finds it there; never on a refusal', async () => {
+      const { deps, id, send } = await openedGift()
+      const told: string[] = []
+      deps.onReaction = (gid) => void told.push(gid)
+      expect((await send({ frames: [frame(120_001)] })).status).toBe(400)
+      expect((await send({ frames: [] })).status).toBe(400)
+      expect(told).toEqual([])
+      expect((await send({ frames: [frame(100)] })).status).toBe(201)
+      expect(told).toEqual([id])
+      expect((await send({ frames: [frame(100)] })).status).toBe(409)
+      expect(told).toEqual([id, id])
+      // A room that cannot be told does not fail the upload.
+      const other = await openedGift()
+      other.deps.onReaction = () => { throw new Error('no room') }
+      expect((await other.send({ frames: [frame(100)] })).status).toBe(201)
+    })
   })
 })

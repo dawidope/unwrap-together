@@ -111,12 +111,14 @@ export function GiftLive(p: {
   // A demo's reaction never leaves the recipient's device, so there is no clip to ask for.
   const giverClip = useGiverClip(gift.id, p.giverKey, !demo && you === 'giver' && (!live || beats.done), room.clip === 'sent')
 
-  // The room is told when the clip is on its way to the giver and when it has arrived (or that the
-  // sending failed), and nothing else about it. Said again if the line dropped in between.
+  // The room is told when the clip is on its way to the giver (or that the sending failed), and
+  // nothing else about it; said again if the line dropped in between. That it has arrived, the
+  // server tells the room itself, from the upload.
   const [sending, setSending] = useState<ClipState | null>(null)
   const roomClip = room.clip ?? 'none'
   useEffect(() => {
-    if (sending === null || you !== 'recipient' || demo || !p.online || roomClip === sending) return
+    if (sending === null || sending === 'sent' || roomClip === 'sent') return
+    if (you !== 'recipient' || demo || !p.online || roomClip === sending) return
     line.send({ t: 'clip', state: sending })
   }, [sending, roomClip, you, demo, p.online, line])
   const pinata = usePinataProgress(room)
@@ -367,8 +369,9 @@ export function GiftLive(p: {
             note={live && gift.mode === 'box' ? gift.note : undefined}
             onReact={(emoji) => line.send({ t: 'react', emoji })}
             consent={clip.frames || clip.pending ? { frames: clip.frames, onDone: (outcome) => outcome === 'deleted' && clip.discard(), onState: setSending } : undefined}
-            clip={giverClip}
+            clip={giverClip.clip}
             clipState={room.clip}
+            clipLost={giverClip.gaveUp}
           />
         )}
       </div>

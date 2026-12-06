@@ -37,7 +37,6 @@ export function ReactionPlayer(p: {
         <button
           type="button"
           className="ut-reaction-pic"
-          aria-pressed={!playing}
           aria-label={playing ? 'Pause the clip' : 'Play the clip'}
           onClick={() => setPlaying(!playing)}
         >

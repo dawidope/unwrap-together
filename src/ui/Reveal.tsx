@@ -111,6 +111,8 @@ export function Reveal(p: {
   clip?: string[] | null
   /** What the room says of the clip: on its way, or there. */
   clipState?: ClipState
+  /** The room says the clip is there, but it could not be fetched however often it was asked for. */
+  clipLost?: boolean
   /**
    * False from the moment the gift is lit until it has come to rest: only the recipient's print is
    * up then (developing), and the rest of the tag waits.
@@ -128,7 +130,7 @@ export function Reveal(p: {
   const quiet = asking || !settled
   const watching = p.role === 'spectator'
   const clip = p.clip && p.clip.length > 0 ? p.clip : null
-  const giverSees = p.role === 'giver' && !p.demo ? giverClipView(p.clipState, clip) : 'none'
+  const giverSees = p.role === 'giver' && !p.demo ? giverClipView(p.clipState, clip, p.clipLost) : 'none'
   // The photo is the recipient's to keep (the giver has it already). A demo's is from the elves, whoever had their end.
   // Both files are made ahead of the tap (see SaveButton): the photo comes from the HTTP cache, the polaroid loaded it.
   const photo = p.role === 'recipient' && !quiet &&
@@ -224,8 +226,9 @@ export function Reveal(p: {
                 </div>
               </div>
             ) : (
-              <div role="status">
-                <h3>{p.to} is sending you their reaction…</h3>
+              <div>
+                <h3 role="status">{p.to} is sending you their reaction…</h3>
+                <Link className="ut-textlink" to={back}>Wrap another</Link>
               </div>
             )}
           </div>

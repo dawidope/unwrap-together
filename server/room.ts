@@ -205,7 +205,8 @@ export class Room {
       case 'clip': {
         // Only the one whose reaction it is, only once the gift is open, and never in a demo (nothing is uploaded there).
         if (role !== 'recipient' || this.gift.demo || (this.phase !== 'reveal' && this.phase !== 'opened')) return out
-        if (msg.state !== 'none' && msg.state !== 'sending' && msg.state !== 'sent') return out
+        // "Sent" is not a client's to say: the room hears it from the upload itself (`clipArrived`).
+        if (msg.state !== 'none' && msg.state !== 'sending') return out
         // There is one reaction per gift: once it has arrived, that is how it stays.
         if (this.clip === 'sent' || this.clip === msg.state) return out
         this.clip = msg.state
@@ -216,6 +217,17 @@ export class Room {
       default:
         return out // hello, revealed: nothing to do
     }
+  }
+
+  /**
+   * The reaction clip is stored (the API says so, or the store did when the room was loaded): from
+   * now on the room says `sent`, whatever the recipient's page went on to do. Nothing in a demo.
+   */
+  clipArrived(): Outgoing[] {
+    if (this.gift.demo || this.clip === 'sent') return []
+    this.clip = 'sent'
+    this.dirty = true
+    return [this.stateMsg()]
   }
 
   tick(): Outgoing[] {

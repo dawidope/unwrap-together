@@ -77,6 +77,20 @@ export class Rooms {
     }
   }
 
+  /**
+   * The reaction clip of this gift has just been stored (the API calls this): its room, if one is up
+   * or coming up, says `sent` to everyone in it and writes that down. A room loaded later reads it
+   * from the store (see `load`).
+   */
+  async clipArrived(giftId: string): Promise<void> {
+    const entry = this.entries.get(giftId) ?? (await this.loading.get(giftId)?.catch(() => null))
+    if (!entry) return
+    const out = entry.room.clipArrived()
+    if (out.length === 0) return
+    this.route(entry, null, out)
+    await this.persist(entry)
+  }
+
   attach(giftId: string | null, socket: SocketLike): Promise<void> {
     this.sockets.add(socket)
     return new Promise<void>((resolve) => {
@@ -182,6 +196,8 @@ export class Rooms {
         if (!gift) return null
         const snap = await this.deps.store.getSnapshot(giftId)
         const room = new Room(gift, { now: this.deps.now, random: this.deps.random }, snap)
+        // The clip may have been stored while no room was up (or after its last snapshot): the store knows.
+        if (gift.status === 'opened' && !gift.demo && (await this.deps.store.hasReaction(giftId).catch(() => false))) room.clipArrived()
         const entry: Entry = {
           room, clients: new Set(), bot: null, dropTimer: null,
           lastPhase: room.state().phase, lastPersistAt: this.deps.now(),

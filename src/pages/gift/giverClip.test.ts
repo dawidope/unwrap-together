@@ -73,6 +73,22 @@ describe('watchClip', () => {
     expect(ask).toHaveBeenCalledTimes(6)
   })
 
+  it('says when it has given up, and a nudge starts it again', async () => {
+    const s = server()
+    const onGiveUp = vi.fn()
+    const onClip = vi.fn()
+    const w = watchClip({ ask: s.ask, onClip, onGiveUp, every: 100, tries: 3 })
+    await vi.advanceTimersByTimeAsync(150)
+    expect(onGiveUp).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onGiveUp).toHaveBeenCalledTimes(1)
+    s.put(['a'])
+    w.nudge()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onClip).toHaveBeenCalledExactlyOnceWith(['a'])
+    expect(onGiveUp).toHaveBeenCalledTimes(1)
+  })
+
   it('says nothing after it is stopped', async () => {
     const s = server()
     const onClip = vi.fn()
@@ -96,6 +112,12 @@ describe('giverClipView', () => {
     expect(giverClipView('sending', null)).toBe('coming')
     expect(giverClipView('sent', null)).toBe('coming')
   })
+  it('nothing again when the clip is said to be there but could not be fetched: no print develops for ever', () => {
+    expect(giverClipView('sent', null, true)).toBe('none')
+    // Still on its way is the room's to take back (the recipient's page failing or leaving), not the poll's.
+    expect(giverClipView('sending', null, true)).toBe('coming')
+    expect(giverClipView('sent', ['a'], true)).toBe('playing')
+  })
   it('the clip once it is here, whatever the room says', () => {
     expect(giverClipView('sent', ['a'])).toBe('playing')
     expect(giverClipView('none', ['a'])).toBe('playing')
@@ -103,11 +125,11 @@ describe('giverClipView', () => {
 })
 
 describe('the tag once the gift is open', () => {
-  const tag = (o: { role: 'giver' | 'recipient' | 'spectator'; clipState?: ClipState; clip?: string[] | null; consent?: { frames: string[] | null }; settled?: boolean; demo?: boolean }) =>
+  const tag = (o: { role: 'giver' | 'recipient' | 'spectator'; clipState?: ClipState; clip?: string[] | null; clipLost?: boolean; consent?: { frames: string[] | null }; settled?: boolean; demo?: boolean }) =>
     renderToStaticMarkup(
       createElement(MemoryRouter, null, createElement(Reveal, {
         role: o.role, from: 'Ann', to: 'Bo', giftId: 'abcdefghij', caption: 'Opened together at 19:42', onReact: () => undefined,
-        clipState: o.clipState, clip: o.clip, settled: o.settled, demo: o.demo,
+        clipState: o.clipState, clip: o.clip, clipLost: o.clipLost, settled: o.settled, demo: o.demo,
         consent: o.consent && { frames: o.consent.frames, onDone: () => undefined },
       })),
     )
@@ -119,6 +141,21 @@ describe('the tag once the gift is open', () => {
     expect(html).toContain('ut-developing')
     expect(html).not.toContain('<img')
     expect(html).not.toContain('Save the reaction')
+    // …and there is still a way onward under it.
+    expect(html).toContain('Wrap another')
+  })
+
+  it('the giver is back at the plain tag if the clip was said to be there and never came', () => {
+    const html = tag({ role: 'giver', clipState: 'sent', clipLost: true })
+    expect(html).not.toContain('ut-reaction')
+    expect(html).not.toContain('is sending')
+    expect(html).toContain('Wrap another')
+  })
+
+  it('the print\'s button is named for what a tap does, with no pressed state beside it', () => {
+    const html = tag({ role: 'giver', clipState: 'sent', clip: [FRAME, FRAME] })
+    expect(html).toContain('aria-label="Pause the clip"')
+    expect(html).not.toMatch(/ut-reaction-pic[^>]*aria-pressed/)
   })
 
   it('the giver sees the clip in the same print once it is here', () => {

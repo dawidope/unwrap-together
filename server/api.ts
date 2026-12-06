@@ -11,6 +11,8 @@ export interface ApiDeps {
   limiter: RateLimiter
   /** Demo gifts count apart, and far more generously: a room of judges may share one address. */
   demoLimiter: RateLimiter
+  /** A reaction clip for this gift is in the store (just stored, or found there already): the gift's room is told. */
+  onReaction?(id: string): void | Promise<void>
 }
 
 export const MAX_PHOTO_BYTES = 2.5 * 1024 * 1024
@@ -120,8 +122,11 @@ async function postReaction(req: Request, id: string, deps: ApiDeps) {
   const frames = (body as { frames?: unknown } | null)?.frames
   if (!Array.isArray(frames) || frames.length < 1 || frames.length > MAX_REACTION_FRAMES) return err(`Send 1 to ${MAX_REACTION_FRAMES} frames.`)
   if (!frames.every((f) => typeof f === 'string' && f.startsWith(FRAME_PREFIX) && f.length <= MAX_REACTION_FRAME_CHARS)) return err(`Frames must be JPEG data URLs of at most ${MAX_REACTION_FRAME_CHARS} characters.`)
-  if (!(await deps.store.putReaction(id, frames as string[]))) return err('A reaction already exists.', 409)
-  return json({ ok: true }, 201)
+  const stored = await deps.store.putReaction(id, frames as string[])
+  // Either way there is a clip in the store now. The room hears it from here, not from the page that
+  // sent it: that page may be gone before it could say so.
+  try { await deps.onReaction?.(id) } catch { /* the room finds it in the store when it is next loaded */ }
+  return stored ? json({ ok: true }, 201) : err('A reaction already exists.', 409)
 }
 
 async function getReaction(url: URL, id: string, deps: ApiDeps) {

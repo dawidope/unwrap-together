@@ -326,16 +326,39 @@ describe('Room', () => {
     }
     const states = (out: Outgoing[]) => out.filter((o) => o.msg.t === 'state')
 
-    it('starts as none, and the recipient says sending, then sent: each is broadcast to everyone', () => {
+    it('starts as none; the recipient says sending, the upload itself says sent: each is broadcast to everyone', () => {
       const { room } = opened()
       expect(room.state().clip).toBe('none')
       const a = room.handle('R', { t: 'clip', state: 'sending' })
       expect(states(a)).toHaveLength(1)
       expect(a[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'sending' } } })
       expect(room.dirty).toBe(true)
-      const b = room.handle('R', { t: 'clip', state: 'sent' })
+      const b = room.clipArrived()
+      expect(b).toHaveLength(1)
       expect(b[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'sent' } } })
       expect(room.state().clip).toBe('sent')
+      expect(room.clipArrived()).toEqual([]) // said once
+    })
+
+    it('"sent" is not a client\'s to say, not even the recipient\'s', () => {
+      const { room } = opened()
+      expect(room.handle('R', { t: 'clip', state: 'sent' } as never)).toEqual([])
+      room.handle('R', { t: 'clip', state: 'sending' })
+      expect(room.handle('R', { t: 'clip', state: 'sent' } as never)).toEqual([])
+      expect(room.state().clip).toBe('sending')
+    })
+
+    it('a clip that arrives after the recipient has gone (or with nothing said before) is still said', () => {
+      const { room } = opened()
+      room.handle('R', { t: 'clip', state: 'sending' })
+      room.leave('R')
+      expect(room.state().clip).toBe('none')
+      expect(room.clipArrived()[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'sent' } } })
+      expect(room.dirty).toBe(true)
+      const quiet = opened()
+      expect(quiet.room.clipArrived()).toHaveLength(1)
+      // Never in a demo.
+      expect(setup({ demo: true }).room.clipArrived()).toEqual([])
     })
 
     it('takes it from the recipient seat only', () => {
@@ -343,15 +366,15 @@ describe('Room', () => {
       room.join('S', false) // a later guest only watches
       expect(room.roleOf('S')).toBe('spectator')
       expect(room.handle('G', { t: 'clip', state: 'sending' })).toEqual([])
-      expect(room.handle('S', { t: 'clip', state: 'sent' })).toEqual([])
-      expect(room.handle('nobody', { t: 'clip', state: 'sent' })).toEqual([])
+      expect(room.handle('S', { t: 'clip', state: 'none' })).toEqual([])
+      expect(room.handle('nobody', { t: 'clip', state: 'sending' })).toEqual([])
       expect(room.state().clip).toBe('none')
       expect(room.dirty).toBe(false)
     })
 
     it('takes valid states only', () => {
       const { room } = opened()
-      for (const state of ['recording', 'deleted', '', null, 1, undefined, { a: 1 }]) {
+      for (const state of ['recording', 'deleted', 'sent', '', null, 1, undefined, { a: 1 }]) {
         expect(room.handle('R', { t: 'clip', state } as never)).toEqual([])
       }
       expect(room.state().clip).toBe('none')
@@ -376,7 +399,7 @@ describe('Room', () => {
       room.handle('R', { t: 'clip', state: 'sending' })
       expect(room.handle('R', { t: 'clip', state: 'none' })[0]).toMatchObject({ msg: { state: { clip: 'none' } } })
       room.handle('R', { t: 'clip', state: 'sending' })
-      room.handle('R', { t: 'clip', state: 'sent' })
+      room.clipArrived()
       expect(room.handle('R', { t: 'clip', state: 'none' })).toEqual([])
       expect(room.handle('R', { t: 'clip', state: 'sending' })).toEqual([])
       expect(room.state().clip).toBe('sent')
@@ -399,7 +422,7 @@ describe('Room', () => {
       room.handle('R', { t: 'clip', state: 'sending' })
       room.leave('G')
       expect(room.state().clip).toBe('sending')
-      room.handle('R', { t: 'clip', state: 'sent' })
+      room.clipArrived()
       room.leave('R')
       expect(room.state().clip).toBe('sent')
     })
@@ -420,7 +443,7 @@ describe('Room', () => {
     it('is in the snapshot, and a room restored from it still knows the clip arrived', () => {
       const { room } = opened()
       room.handle('R', { t: 'clip', state: 'sending' })
-      room.handle('R', { t: 'clip', state: 'sent' })
+      room.clipArrived()
       const snap = room.snapshot()
       expect(snap.clip).toBe('sent')
       const again = setup({}, snap).room

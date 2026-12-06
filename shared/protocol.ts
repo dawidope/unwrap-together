@@ -62,9 +62,9 @@ export type ClientMsg =
   | { t: 'react'; emoji: string }
   | { t: 'revealed' }                              // client finished reveal animation
   | { t: 'rtc'; data: RtcSignal }                  // WebRTC signalling, relayed to the other seat only
-  // Recipient only, once the gift is open: the reaction clip is on its way to the giver, has arrived,
-  // or (`none`) the sending failed. Nothing else about the clip is ever said.
-  | { t: 'clip'; state: ClipState }
+  // Recipient only, once the gift is open: the reaction clip is on its way to the giver, or (`none`)
+  // the sending failed. That it has arrived (`sent`) is the server's to say, when the upload is stored.
+  | { t: 'clip'; state: 'sending' | 'none' }
 
 export type ServerMsg =
   /** `giverElsewhere`: this visit had the giver's key, but another tab holds the giver's seat right now. */

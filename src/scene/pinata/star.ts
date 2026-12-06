@@ -1,6 +1,7 @@
 import {
   BufferAttribute,
   Color,
+  DoubleSide,
   ConeGeometry,
   CylinderGeometry,
   Matrix4,
@@ -36,6 +37,10 @@ export const FOIL_FROM = 0.74
 /** Height above the centre at which the rope is tied. */
 export const ATTACH = CORE_R + 0.085
 
+/** The parts the star comes apart into: the seven cones, then the ball (with the knot the rope is tied to). */
+export const PIECES = POINTS + 1
+export const BALL = POINTS
+
 /**
  * Unit vectors along the seven cones, in the plane facing the camera.
  * No cone points straight up: that is where the rope is.
@@ -62,8 +67,13 @@ export function createStarUniforms(crackMap: Texture) {
     uLeak: { value: 0 },
     uLid: { value: new Color(sceneTheme.lidLight) },
     uCoreRadius: { value: CORE_R },
-    /** World matrix of the star, for the tassels. */
-    uStar: { value: new Matrix4() },
+    /**
+     * Where each part of the star is: its own axes to the world. While the
+     * star is whole they are all the star's world matrix; a part that has
+     * come off has its own. The star's meshes are placed by these, not by
+     * the scene graph.
+     */
+    uPiece: { value: Array.from({ length: PIECES }, () => new Matrix4()) },
     /** Per cone: the direction its tassel hangs in, in world space. */
     uHang: { value: Array.from({ length: POINTS }, () => new Vector3(0, -1, 0)) },
   }
@@ -75,7 +85,7 @@ const BODY_CONE = 1
 const BODY_JUTE = 2
 
 /** Tags a geometry with one colour and one kind, and drops what the merge does not need. */
-function tag(g: BufferGeometry, color: string, kind: number): BufferGeometry {
+function tag(g: BufferGeometry, color: string, kind: number, piece: number): BufferGeometry {
   const n = g.attributes.position.count
   const c = new Color(color)
   const colors = new Float32Array(n * 3)
@@ -83,6 +93,7 @@ function tag(g: BufferGeometry, color: string, kind: number): BufferGeometry {
   for (let i = 0; i < n; i++) c.toArray(colors, i * 3)
   g.setAttribute('color', new BufferAttribute(colors, 3))
   g.setAttribute('aKind', new BufferAttribute(kinds, 1))
+  g.setAttribute('aPiece', new BufferAttribute(new Float32Array(n).fill(piece), 1))
   return g
 }
 
@@ -93,34 +104,38 @@ function tag(g: BufferGeometry, color: string, kind: number): BufferGeometry {
 export function createBody(u: StarUniforms, look: Pick<Look, 'core'>): Mesh {
   // The ball under its fringe: the look's core colour, in the shade of the crepe over it.
   const under = `#${new Color(look.core).multiplyScalar(0.3).getHexString()}`
-  const parts: BufferGeometry[] = [tag(new SphereGeometry(CORE_R, 40, 28), under, BODY_CORE)]
+  const parts: BufferGeometry[] = [tag(new SphereGeometry(CORE_R, 40, 28), under, BODY_CORE, BALL)]
 
   const length = TIP_D - BASE_D
   CONE_DIRS.forEach((dir, k) => {
     const cone = new ConeGeometry(CONE_R, length, 28, 8, true)
     cone.translate(0, BASE_D + length / 2, 0).rotateZ(-Math.atan2(dir.x, dir.y))
-    parts.push(tag(cone, CREPE[k], BODY_CONE))
+    parts.push(tag(cone, CREPE[k], BODY_CONE, k))
   })
 
   const loop = new TorusGeometry(0.03, 0.0075, 8, 20).translate(0, ATTACH - 0.03, 0)
   const knot = new CylinderGeometry(0.017, 0.015, 0.04, 10, 1).translate(0, ATTACH + 0.012, 0)
-  parts.push(tag(loop, '#FFFFFF', BODY_JUTE), tag(knot, '#FFFFFF', BODY_JUTE))
+  parts.push(tag(loop, '#FFFFFF', BODY_JUTE, BALL), tag(knot, '#FFFFFF', BODY_JUTE, BALL))
 
   const geometry = mergeGeometries(parts)
   parts.forEach((g) => g.dispose())
 
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
+  // Two-sided: a cone that has come off shows its inside.
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: DoubleSide })
   material.defines = { USE_UV: '' }
   patchStandard(material, {
     key: 'pinata-body',
     uniforms: { ...u, uFoil: { value: new Color('#E8BC62') } },
     vertexPars: /* glsl */ `
       attribute float aKind;
+      attribute float aPiece;
+      uniform mat4 uPiece[${PIECES}];
       varying float vKind;
       varying vec3 vLocal;`,
     vertexEnd: /* glsl */ `
       vKind = aKind;
       vLocal = position;`,
+    piece: 'aPiece',
     fragmentPars: /* glsl */ `
       uniform vec3 uFoil;
       varying float vKind;
@@ -131,6 +146,11 @@ export function createBody(u: StarUniforms, look: Pick<Look, 'core'>): Mesh {
     fragment: /* glsl */ `{
       if (vKind > 1.5) {
         diffuseColor.rgb = jute(vec2(vUv.x, vUv.y * 2.0), vLocal);
+      } else if (vKind > 0.5 && !gl_FrontFacing) {
+        // The inside of a cone: newsprint and paste.
+        float blot = vnoise(vLocal * 30.0);
+        float print = step(0.55, vnoise(vec3(vUv.x * 90.0, vUv.y * 60.0, 3.0))) * step(0.45, blot);
+        diffuseColor.rgb = vec3(0.4, 0.34, 0.27) * (0.7 + 0.45 * blot) * (1.0 - 0.35 * print);
       } else if (vKind > 0.5) {
         // A cone: crepe, in shade under its fringe, and crumpled gold foil at the tip.
         float t = vUv.y;

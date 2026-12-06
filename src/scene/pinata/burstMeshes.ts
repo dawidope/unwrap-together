@@ -1,5 +1,7 @@
 import {
+  AdditiveBlending,
   BufferAttribute,
+  BufferGeometry,
   Color,
   ConeGeometry,
   DoubleSide,
@@ -7,12 +9,18 @@ import {
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
+  InterleavedBuffer,
   InterleavedBufferAttribute,
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
+  Points,
+  ShaderMaterial,
   SphereGeometry,
-  type BufferGeometry,
+  Vector2,
+  Vector3,
+  type Object3D,
+  type PerspectiveCamera,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { BURST_KINDS, FOIL, type BurstCounts, type BurstKind, type BurstParticle } from './burst'
@@ -33,6 +41,7 @@ attribute vec3 aLook;
 varying vec3 vTint;
 varying vec3 vLook;
 varying vec3 vShape;
+varying vec3 vWorldAt;
 
 vec3 turn(vec3 v, vec3 k, float a) {
   float c = cos(a);
@@ -53,12 +62,19 @@ vec3 pose(vec3 v) {
 }`
 
 const fragmentPars = /* glsl */ `
+uniform vec3 uGlowAt;
+uniform float uGlow;
 varying vec3 vTint;
 varying vec3 vLook;
 varying vec3 vShape;
+varying vec3 vWorldAt;
 ${noiseGlsl}`
 
-/** What every kind shares, after its own look is set: foil is metal, paper lets light through. */
+/**
+ * What every kind shares, after its own look is set: foil is metal, paper
+ * lets light through. Near the light of the burst (`uGlow` at `uGlowAt`) the
+ * paper is a lantern: it glows in its own colour.
+ */
 const finishGlsl = /* glsl */ `
   float foil = vLook.z;
   if (foil > 0.5) {
@@ -68,7 +84,11 @@ const finishGlsl = /* glsl */ `
     metalnessFactor = 1.0;
     roughnessFactor = 0.24 + 0.2 * crumple;
   }
-  totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * THROUGH;`
+  vec3 toGlow = uGlowAt - vWorldAt;
+  float lantern = uGlow / (1.0 + 5.0 * dot(toGlow, toGlow));
+  totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * (THROUGH + lantern * LANTERN);`
+
+type MeshKind = Exclude<BurstKind, 'glitter'>
 
 type Look = {
   /** How far the tumble axis wanders. */
@@ -77,6 +97,8 @@ type Look = {
   faceUp: number
   /** Light the paper lets through, as a share of its colour. */
   through: number
+  /** How much of the light of the burst comes through it. */
+  lantern: number
   roughness: number
   /** Shapes the vertex before it is posed. Sets `vec3 p` and `vec3 n`. */
   shape?: string
@@ -85,12 +107,13 @@ type Look = {
   extraFragmentPars?: string
 }
 
-const LOOKS: Record<BurstKind, Look> = {
+const LOOKS: Record<MeshKind, Look> = {
   // A piece of the star's skin: crepe rows outside, grey papier-mâché inside, torn at the edge.
   shard: {
     wobble: 0.25,
     faceUp: 0.72,
     through: 0.1,
+    lantern: 0.45,
     roughness: 0.9,
     fragment: /* glsl */ `
       vec2 c = vUv - 0.5;
@@ -125,6 +148,7 @@ const LOOKS: Record<BurstKind, Look> = {
     wobble: 0.15,
     faceUp: 2,
     through: 0.08,
+    lantern: 0.3,
     roughness: 0.3,
     extraVertexPars: 'attribute float aPart;\nvarying float vPart;',
     shape: 'vPart = aPart;',
@@ -137,11 +161,13 @@ const LOOKS: Record<BurstKind, Look> = {
         diffuseColor.rgb = mix(vTint, cream, stripe * striped);
         roughnessFactor = 0.2;
       } else {
-        // The twist: pleats running out from the knot, paler and thinner than the body.
+        // The twist: pleated foil running out from the knot. It throws the lamp back as the sweet turns.
         float pleat = 0.5 + 0.5 * sin(vUv.x * 6.2832 * 9.0);
-        diffuseColor.rgb = mix(vTint, cream, 0.35) * (0.72 + 0.35 * pleat);
-        roughnessFactor = 0.34;
-        totalEmissiveRadiance += diffuseColor.rgb * 0.14;
+        diffuseColor.rgb = mix(vTint, cream, 0.45) * (0.8 + 0.3 * pleat);
+        normal = bumpNormal(normal, -vViewPosition, pleat, 0.012 * vLook.x);
+        metalnessFactor = 0.82;
+        roughnessFactor = 0.2 + 0.16 * pleat;
+        totalEmissiveRadiance += diffuseColor.rgb * 0.06;
       }`,
   },
 
@@ -150,6 +176,7 @@ const LOOKS: Record<BurstKind, Look> = {
     wobble: 0.8,
     faceUp: 0.5,
     through: 0.08,
+    lantern: 1.1,
     roughness: 0.62,
     shape: /* glsl */ `
       // A slight curl, so the light runs across it as it turns.
@@ -168,6 +195,7 @@ const LOOKS: Record<BurstKind, Look> = {
     wobble: 0.45,
     faceUp: 0.5,
     through: 0.16,
+    lantern: 1.7,
     roughness: 0.85,
     shape: /* glsl */ `
       float air = 1.0 - 0.8 * aTurn.y;
@@ -185,7 +213,7 @@ const LOOKS: Record<BurstKind, Look> = {
 }
 
 /** One kind's shape, lying in the XZ plane with its face up, one unit across. */
-function shapeOf(kind: BurstKind): BufferGeometry {
+function shapeOf(kind: MeshKind): BufferGeometry {
   if (kind === 'confetti') return new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
   if (kind === 'tissue') return new PlaneGeometry(1, 0.1, 12, 1).rotateX(-Math.PI / 2)
 
@@ -221,13 +249,22 @@ function shapeOf(kind: BurstKind): BufferGeometry {
   return merged
 }
 
-function materialOf(kind: BurstKind): MeshStandardMaterial {
+/** The light of the burst as the paper sees it: where it is and how strong. Shared by every kind. */
+export type BurstGlow = { uGlowAt: { value: Vector3 }; uGlow: { value: number } }
+
+function materialOf(kind: MeshKind, glow: BurstGlow): MeshStandardMaterial {
   const look = LOOKS[kind]
   const material = new MeshStandardMaterial({ side: DoubleSide, roughness: look.roughness })
-  material.defines = { USE_UV: '', WOBBLE: look.wobble.toFixed(3), FACE_UP: look.faceUp.toFixed(3), THROUGH: look.through.toFixed(3) }
+  material.defines = {
+    USE_UV: '',
+    WOBBLE: look.wobble.toFixed(3),
+    FACE_UP: look.faceUp.toFixed(3),
+    THROUGH: look.through.toFixed(3),
+    LANTERN: look.lantern.toFixed(3),
+  }
   patchStandard(material, {
     key: `burst-${kind}`,
-    uniforms: {},
+    uniforms: glow,
     vertexPars: `${poseGlsl}\n${look.extraVertexPars ?? ''}`,
     // Shape, then pose. The normal comes first in the stock shader, so both are worked out there.
     normal: /* glsl */ `
@@ -238,72 +275,207 @@ function materialOf(kind: BurstKind): MeshStandardMaterial {
       vLook = aLook;
       vShape = position;
       vec3 objectNormal = normalize(pose(n));`,
-    position: 'vec3 transformed = pose(p) * aLook.x + aAt;',
+    position: 'vec3 transformed = pose(p) * aLook.x + aAt;\nvWorldAt = transformed;',
     fragmentPars: `${fragmentPars}\n${look.extraFragmentPars ?? ''}`,
     fragment: `{\n${look.fragment}\n${finishGlsl}\n}`,
   })
   return material
 }
 
+/** Largest a grain of glitter is drawn, in CSS px. */
+const GLITTER_MAX_PX = 5
+const bufferSize = new Vector2()
+
+/**
+ * Gold dust: one point per grain. Each grain is a tiny mirror that turns as
+ * it falls, and for an instant throws the key light at the camera. Added to
+ * the picture as light.
+ */
+function glitterMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: {
+      /** Device px a world unit covers at distance 1, and the largest point, in device px. */
+      uScale: { value: 1 },
+      uMax: { value: GLITTER_MAX_PX },
+      uColor: { value: new Color('#FFD88A') },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec2 aTurn;
+      attribute vec3 aAxis;
+      attribute vec2 aGrain;
+      uniform float uScale;
+      uniform float uMax;
+      varying float vLight;
+      // Half way between the key light and the camera, in world space.
+      const vec3 HALF_WAY = vec3(-0.42, 0.52, 0.74);
+      void main() {
+        vec4 mv = viewMatrix * vec4(position, 1.0);
+        float a = aTurn.x + aGrain.y * 6.2832;
+        vec3 across = normalize(cross(aAxis, vec3(0.31, 0.9, 0.3)) + 1e-4);
+        vec3 n = across * cos(a) + cross(aAxis, across) * sin(a);
+        float glint = pow(abs(dot(n, HALF_WAY)), 26.0);
+        // Lying on the floor it is only a few still sparks.
+        vLight = (0.04 + 4.5 * glint) * (1.0 - 0.75 * aTurn.y);
+        gl_PointSize = min(uMax, aGrain.x * uScale / max(0.1, -mv.z) * (1.0 + 1.6 * glint));
+        gl_Position = aGrain.x > 0.0 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      varying float vLight;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c) * 2.0;
+        if (d > 1.0) discard;
+        float core = exp(-d * d * 7.0);
+        float rays = max(0.0, 1.0 - abs(c.x) * 22.0) * (1.0 - d) + max(0.0, 1.0 - abs(c.y) * 22.0) * (1.0 - d);
+        gl_FragColor = vec4(uColor * vLight * (core + 0.7 * rays), 1.0);
+      }`,
+    blending: AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  })
+}
+
 export type BurstMeshes = ReturnType<typeof createBurstMeshes>
 
 /**
- * The four kinds of flying piece, one instanced draw each. `out` is the
- * simulation's output array; each mesh reads its own stretch of it.
+ * The flying pieces, one draw each: four instanced meshes and the glitter as
+ * points. `out` is the simulation's output array; each reads its own stretch
+ * of it. A kind with no pieces is left out.
  */
 export function createBurstMeshes(counts: BurstCounts, out: Float32Array) {
+  const glow: BurstGlow = { uGlowAt: { value: new Vector3() }, uGlow: { value: 0 } }
+  const color = new Color()
   let start = 0
+
   const kinds = BURST_KINDS.map((kind) => {
     const n = counts[kind]
+    const from = start
+    start += n
+    if (n === 0) return null
+    const stretch = out.subarray(from * OUT_STRIDE, (from + n) * OUT_STRIDE)
+    const axis = new Float32Array(n * 3)
+
+    if (kind === 'glitter') {
+      const moving = new InterleavedBuffer(stretch, OUT_STRIDE)
+      moving.setUsage(DynamicDrawUsage)
+      const geometry = new BufferGeometry()
+      geometry.setAttribute('position', new InterleavedBufferAttribute(moving, 3, 0))
+      geometry.setAttribute('aTurn', new InterleavedBufferAttribute(moving, 2, 3))
+      const axes = new BufferAttribute(axis, 3)
+      // Size in world units (0 until the burst) and a number of its own.
+      const grain = new BufferAttribute(new Float32Array(n * 2), 2)
+      geometry.setAttribute('aAxis', axes)
+      geometry.setAttribute('aGrain', grain)
+      const material = glitterMaterial()
+      const object: Object3D = new Points(geometry, material)
+      object.onBeforeRender = (renderer, _scene, camera) => {
+        renderer.getDrawingBufferSize(bufferSize)
+        material.uniforms.uScale.value = (bufferSize.y * (camera as PerspectiveCamera).projectionMatrix.elements[5]) / 2
+        material.uniforms.uMax.value = GLITTER_MAX_PX * renderer.getPixelRatio()
+      }
+      return {
+        kind,
+        from,
+        n,
+        object,
+        moving,
+        dress(i: number, p: BurstParticle, rate: number) {
+          axes.setXYZ(i, p.spin[0] / rate, p.spin[1] / rate, p.spin[2] / rate)
+          grain.setXY(i, p.scale, ((from + i) * 0.754877666) % 1)
+        },
+        sent() {
+          axes.needsUpdate = true
+          grain.needsUpdate = true
+          moving.needsUpdate = true
+        },
+        show() {},
+        dispose() {
+          geometry.dispose()
+          material.dispose()
+        },
+      }
+    }
+
     const shape = shapeOf(kind)
     const geometry = new InstancedBufferGeometry()
     geometry.index = shape.index
     for (const name of Object.keys(shape.attributes)) geometry.setAttribute(name, shape.attributes[name])
 
-    const moving = new InstancedInterleavedBuffer(out.subarray(start * OUT_STRIDE, (start + n) * OUT_STRIDE), OUT_STRIDE)
+    const moving = new InstancedInterleavedBuffer(stretch, OUT_STRIDE)
     moving.setUsage(DynamicDrawUsage)
     geometry.setAttribute('aAt', new InterleavedBufferAttribute(moving, 3, 0))
     geometry.setAttribute('aTurn', new InterleavedBufferAttribute(moving, 2, 3))
-    const axis = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
+    const axes = new InstancedBufferAttribute(axis, 3)
     const tint = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
     // Size, a number of its own in 0..1, and whether it is foil. Size 0 until the burst.
     const look = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
-    geometry.setAttribute('aAxis', axis)
+    geometry.setAttribute('aAxis', axes)
     geometry.setAttribute('aTint', tint)
     geometry.setAttribute('aLook', look)
     // Drawn from the start, at no size, so the shaders are ready when the star bursts.
-    geometry.instanceCount = Math.min(1, n)
+    geometry.instanceCount = 1
 
-    const mesh = new Mesh(geometry, materialOf(kind))
-    mesh.frustumCulled = false
-    mesh.name = `burst-${kind}`
-    const entry = { kind, start, n, mesh, geometry, moving, axis, tint, look }
-    start += n
-    return entry
-  })
+    const material = materialOf(kind, glow)
+    const object: Object3D = new Mesh(geometry, material)
+    return {
+      kind,
+      from,
+      n,
+      object,
+      moving,
+      dress(i: number, p: BurstParticle, rate: number) {
+        axes.setXYZ(i, p.spin[0] / rate, p.spin[1] / rate, p.spin[2] / rate)
+        color.set(p.color)
+        tint.setXYZ(i, color.r, color.g, color.b)
+        look.setXYZ(i, p.scale, ((from + i) * 0.754877666) % 1, p.color === FOIL ? 1 : 0)
+      },
+      sent() {
+        axes.needsUpdate = true
+        tint.needsUpdate = true
+        look.needsUpdate = true
+        moving.needsUpdate = true
+      },
+      show() {
+        geometry.instanceCount = n
+      },
+      dispose() {
+        geometry.dispose()
+        material.dispose()
+      },
+    }
+  }).filter((k) => k !== null)
 
-  const color = new Color()
+  for (const k of kinds) {
+    k.object.frustumCulled = false
+    k.object.name = `burst-${k.kind}`
+  }
 
   return {
     kinds,
-    meshes: kinds.map((k) => k.mesh),
+    meshes: kinds.map((k) => k.object),
+    /** The light of the burst, for the paper to glow by. */
+    glow,
 
     /** Dresses the pieces: `particles` is what `burstParticles` returned for these counts. */
     dress(particles: readonly BurstParticle[]): void {
       for (const k of kinds) {
         for (let i = 0; i < k.n; i++) {
-          const p = particles[k.start + i]
-          const rate = Math.hypot(p.spin[0], p.spin[1], p.spin[2]) || 1
-          k.axis.setXYZ(i, p.spin[0] / rate, p.spin[1] / rate, p.spin[2] / rate)
-          color.set(p.color)
-          k.tint.setXYZ(i, color.r, color.g, color.b)
-          k.look.setXYZ(i, p.scale, ((k.start + i) * 0.754877666) % 1, p.color === FOIL ? 1 : 0)
+          const p = particles[k.from + i]
+          k.dress(i, p, Math.hypot(p.spin[0], p.spin[1], p.spin[2]) || 1)
         }
-        k.axis.needsUpdate = true
-        k.tint.needsUpdate = true
-        k.look.needsUpdate = true
-        k.moving.needsUpdate = true
-        k.geometry.instanceCount = k.n
+        k.sent()
+        k.show()
+      }
+    },
+
+    /** Dresses one piece: slot `index` of the simulation becomes `p`. */
+    dressOne(index: number, p: BurstParticle): void {
+      for (const k of kinds) {
+        if (index < k.from || index >= k.from + k.n) continue
+        k.dress(index - k.from, p, Math.hypot(p.spin[0], p.spin[1], p.spin[2]) || 1)
+        k.sent()
+        k.show()
       }
     },
 
@@ -313,10 +485,7 @@ export function createBurstMeshes(counts: BurstCounts, out: Float32Array) {
     },
 
     dispose(): void {
-      for (const k of kinds) {
-        k.geometry.dispose()
-        k.mesh.material.dispose()
-      }
+      for (const k of kinds) k.dispose()
     },
   }
 }

@@ -41,6 +41,14 @@ export function createMotion() {
     squash: { x: 0, v: 0 },
     /** Seconds the motion stays frozen at the moment of impact. */
     freeze: 0,
+    /**
+     * How broken the star is, 0..1 (the room's damage over `PINATA_HP`). A
+     * tired star takes a blow harder, is slower to find its shape again and
+     * hangs a little crooked.
+     */
+    wear: 0,
+    /** Which way it hangs crooked, -1 or 1. */
+    crook: 1,
     /** The weight at the end of each tassel: position and velocity, in world space. */
     bobs: new Float32Array(POINTS * 3),
     bobVel: new Float32Array(POINTS * 3),
@@ -54,14 +62,17 @@ export type Motion = ReturnType<typeof createMotion>
  * `force` is about 1; `spin` in [-1, 1] picks how the star winds up.
  */
 export function strike(m: Motion, side: number, force: number, spin: number): void {
-  m.side.vel += side * 1.15 * force
-  m.depth.vel += 0.9 * force
-  m.rock.v += side * 1.8 * force
-  m.nod.v += 1.4 * force
-  m.twist.v += (Math.sign(spin) || 1) * (0.5 + 0.6 * Math.abs(spin)) * force
-  m.squash.x = 0.085 * force
-  // Everything holds still for three frames. That is the weight.
-  m.freeze = 0.05
+  // The same blow moves a broken star further: there is less holding it together.
+  const f = force * (1 + 0.45 * m.wear)
+  m.side.vel += side * 1.15 * f
+  m.depth.vel += 0.9 * f
+  m.rock.v += side * 1.8 * f
+  m.nod.v += 1.4 * f
+  m.twist.v += (Math.sign(spin) || 1) * (0.5 + 0.6 * Math.abs(spin)) * f
+  m.squash.x = (0.085 + 0.05 * m.wear) * force
+  m.squash.v = 0
+  // Everything holds still for two to four frames: the harder the blow, the longer. That is the weight.
+  m.freeze = 0.032 + 0.018 * force
 }
 
 /** Advances the rope and the star by `dt` seconds. */
@@ -87,10 +98,12 @@ export function stepMotion(m: Motion, dt: number): void {
   // The star lags behind the rope, rocks after a blow and winds slowly about the rope.
   const h = step / 2
   for (let i = 0; i < 2 && h > 0; i++) {
-    spring(m.rock, -0.45 * m.side.angle - 0.1 * m.side.vel, 8.2, 0.17, h)
-    spring(m.nod, -0.45 * m.depth.angle - 0.1 * m.depth.vel, 7.4, 0.2, h)
+    const w = m.wear
+    spring(m.rock, -0.45 * m.side.angle - 0.1 * m.side.vel + 0.16 * m.crook * w * w, 8.2 - 1.6 * w, 0.17 - 0.07 * w, h)
+    spring(m.nod, -0.45 * m.depth.angle - 0.1 * m.depth.vel + 0.07 * w * w, 7.4 - 1.4 * w, 0.2 - 0.08 * w, h)
     spring(m.twist, 0.13 * Math.sin(t * 0.47) + 0.05 * Math.sin(t * 1.21), 2.7, 0.13, h)
-    spring(m.squash, 0, 27, 0.3, h)
+    // A fresh shell springs straight back; a broken one sags back slowly and keeps a dent.
+    spring(m.squash, 0.03 * w, 27 - 15 * w, 0.3 + 0.25 * w, h)
   }
 }
 
@@ -98,14 +111,16 @@ export function stepMotion(m: Motion, dt: number): void {
  * The tassels: under the tip of each cone a weight swings on a short string,
  * pulled along by the star and by the wind. Writes the direction each one
  * hangs in, in world space, to `hang`. `star` is the star's world matrix.
+ * A cone that is `loose` has left the star; its tassel is not ours any more.
  */
-export function stepTassels(m: Motion, star: ArrayLike<number>, dt: number, hang: Vector3[]): void {
+export function stepTassels(m: Motion, star: ArrayLike<number>, dt: number, hang: Vector3[], loose?: ArrayLike<number>): void {
   const { bobs, bobVel, time: t } = m
   const gust = m.wind - 0.5
   const h = dt / 2
   const drag = Math.exp(-2.4 * h)
 
   for (let i = 0; i < POINTS; i++) {
+    if (loose?.[i]) continue
     const lx = CONE_DIRS[i].x * TIP_D
     const ly = CONE_DIRS[i].y * TIP_D
     const ax = star[0] * lx + star[4] * ly + star[12]

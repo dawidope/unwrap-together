@@ -276,6 +276,7 @@ function PinataLab() {
           ))}
         </select>
         <button onClick={() => hit(1 + Math.floor(Math.random() * 3))}>Hit</button>
+        <button onClick={() => hit(3)}>Hard hit</button>
         <button onClick={() => roomEvents.emit({ t: 'miss' })}>Miss</button>
         <button onClick={reset}>Reset damage</button>
         <button onClick={() => setRound((r) => r + 1)}>Rejoin</button>
@@ -288,7 +289,7 @@ function PinataLab() {
           <input type="checkbox" checked={longNote} onChange={(e) => setLongNote(e.target.checked)} /> 120-char note
         </label>
         <span>
-          damage <b>{total}</b> / {PINATA_HP}
+          damage <b>{total}</b> / {PINATA_HP} in <b>{hitsRef.current}</b> hits
         </span>
         <span>last: {last}</span>
         <label>

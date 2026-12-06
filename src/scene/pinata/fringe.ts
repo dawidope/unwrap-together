@@ -14,7 +14,7 @@ import type { Tier } from '../quality'
 import { patchStandard } from './glsl'
 import type { Look } from '../../looks'
 import { studioAlbedo } from '../theme'
-import { BASE_D, CONE_DIRS, CONE_R, CORE_R, CREPE, POINTS, TIP_D, type StarUniforms } from './star'
+import { BALL, BASE_D, CONE_DIRS, CONE_R, CORE_R, CREPE, PIECES, POINTS, TIP_D, type StarUniforms } from './star'
 
 /** The colours of the rows of fringe on the ball. */
 /** Light off the lit side of the ball's fringe, for white crepe (see `studioAlbedo`). */
@@ -110,13 +110,15 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
   const matrices: number[] = []
   const colors: number[] = []
   const bends: number[] = []
+  const pieces: number[] = []
   const { x, y, z, p, n, m, c } = scratch
 
   /**
    * One strip glued at `p` on a surface with normal `n`, hanging along `hang`
    * with its width along `across`.
    */
-  const add = (hang: Vector3, across: Vector3, width: number, length: number, color: string | Color) => {
+  const add = (hang: Vector3, across: Vector3, width: number, length: number, color: string | Color, piece: number) => {
+    pieces.push(piece)
     y.copy(hang).normalize()
     x.copy(across).addScaledVector(y, -across.dot(y)).normalize()
     z.crossVectors(x, y)
@@ -165,7 +167,7 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
       across.set(-Math.sin(phi), 0, Math.cos(phi))
       // Under the ball the fringe hangs free instead of hugging it.
       hang.copy(south).lerp(DOWN, smooth(0.1, -0.7, n.y) * 0.6).addScaledVector(n, 0.22)
-      add(hang, across, width, 0.086, color)
+      add(hang, across, width, 0.086, color, BALL)
     }
   }
 
@@ -192,7 +194,7 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
         hang.copy(dir).multiplyScalar(-coneLength).addScaledVector(out, CONE_R).normalize()
         hang.addScaledVector(n, 0.32).addScaledVector(DOWN, 0.25)
         across.crossVectors(dir, out)
-        add(hang, across, w, 0.072 * shrink, CREPE[k])
+        add(hang, across, w, 0.072 * shrink, CREPE[k], k)
       }
     }
   })
@@ -200,6 +202,7 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
   // x across (-0.5..0.5), y from the glued edge (0) to the free end (1).
   const geometry = new PlaneGeometry(1, 1, 2, 4).translate(0, 0.5, 0)
   geometry.setAttribute('aBend', new InstancedBufferAttribute(new Float32Array(bends), 3))
+  geometry.setAttribute('aPiece', new InstancedBufferAttribute(new Float32Array(pieces), 1))
 
   const material = new MeshStandardMaterial({ roughness: 0.86, side: DoubleSide })
   material.defines = low ? { USE_UV: '', FRINGE: '', LOW_TIER: '' } : { USE_UV: '', FRINGE: '' }
@@ -208,6 +211,8 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
     uniforms: u,
     vertexPars: /* glsl */ `
       attribute vec3 aBend;
+      attribute float aPiece;
+      uniform mat4 uPiece[${PIECES}];
       uniform float uTime;
       uniform float uWind;
       uniform float uFlutter;
@@ -232,7 +237,8 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
     vertexEnd: /* glsl */ `
       vLocal = (instanceMatrix * vec4(transformed, 1.0)).xyz;
       vCrinkle = vec3(uv.x * 44.0, uv.y * 7.0, aBend.z);
-      vCrinkleDir = normalMatrix * (mat3(instanceMatrix) * vec3(1.0, 0.0, 0.0));`,
+      vCrinkleDir = mat3(viewMatrix) * (mat3(uPiece[int(aPiece + 0.5)]) * (mat3(instanceMatrix) * vec3(1.0, 0.0, 0.0)));`,
+    piece: 'aPiece',
     fragmentPars: `${crepeVaryings}\n${crackGlsl}`,
     fragment: crepeFragment,
   })
@@ -251,8 +257,9 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
  * The tassels: long streamers of crepe at the tip of every cone. They are not
  * rigid parts of the star. Each tip has a direction it hangs in (`uHang`,
  * simulated on the CPU), and the strips are laid out in world space along it,
- * so they trail behind the star and swing after it stops. The mesh must sit
- * at the root of the scene, untransformed.
+ * so they trail behind the star and swing after it stops, and go with their
+ * cone when it comes off. The mesh must sit at the root of the scene,
+ * untransformed.
  */
 export function createTassels(u: StarUniforms): InstancedMesh {
   const rnd = mulberry32(0x7a55e1)
@@ -298,16 +305,17 @@ export function createTassels(u: StarUniforms): InstancedMesh {
       attribute vec4 aShape;
       uniform float uTime;
       uniform float uWind;
-      uniform mat4 uStar;
+      uniform mat4 uPiece[${PIECES}];
       uniform vec3 uHang[${POINTS}];
       ${crepeVaryings}`,
     // The streamer leaves the tip along its spread, then gravity takes it:
     // centre(t) = anchor + length * (spread * (t - t*t/2) / 2 + hang * t*t).
     normal: /* glsl */ `
       float t = position.y;
-      vec3 hang = uHang[int(aAnchor.w + 0.5)];
-      vec3 anchor = (uStar * vec4(aAnchor.xyz, 1.0)).xyz;
-      vec3 spread = mat3(uStar) * aSpread;
+      int tip = int(aAnchor.w + 0.5);
+      vec3 hang = uHang[tip];
+      vec3 anchor = (uPiece[tip] * vec4(aAnchor.xyz, 1.0)).xyz;
+      vec3 spread = mat3(uPiece[tip]) * aSpread;
       float phase = aShape.z * 6.2832;
       vec3 centre = anchor + aShape.x * (spread * (t - 0.5 * t * t) * 0.5 + hang * t * t);
       vec3 along = normalize(spread * (1.0 - t) * 0.5 + hang * 2.0 * t + vec3(0.0, -0.02, 0.0));

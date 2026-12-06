@@ -2,8 +2,9 @@ import { AdditiveBlending, Color, Mesh, PlaneGeometry, ShaderMaterial } from 'th
 import { sceneTheme } from '../theme'
 
 /**
- * The light of the burst: a white-hot core, a soft halo and a thin ring that
- * runs outward. A quad that faces the camera, added to the picture as light.
+ * The light of the burst: a white-hot core, a soft halo, a ring that runs
+ * outward, and beams that turn slowly, as light does when it gets out
+ * through the splits of a shell. The same quad, small, is the spark of a blow. A quad that faces the camera, added to the picture as light.
  * `uSize` is its width in world units; the scene keeps it no larger than the
  * light that is left.
  */
@@ -19,6 +20,10 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
       uRing: { value: 0 },
       uRingThin: { value: 60 },
       uRingGain: { value: 0 },
+      /** The beams: brightness, how fast they die away from the centre (in the quad's own units), and their turn in radians. */
+      uRays: { value: 0 },
+      uRayFall: { value: 3 },
+      uSpin: { value: 0 },
       uColor: { value: new Color(sceneTheme.lidLight) },
     },
     vertexShader: /* glsl */ `
@@ -37,6 +42,9 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
       uniform float uRing;
       uniform float uRingThin;
       uniform float uRingGain;
+      uniform float uRays;
+      uniform float uRayFall;
+      uniform float uSpin;
       uniform vec3 uColor;
       varying vec2 vAt;
       void main() {
@@ -51,7 +59,19 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
         float ring = exp(-r * r);
         vec3 light = mix(uColor, vec3(1.0), 0.6) * core * uCore
           + uColor * halo * uHalo
-          + uColor * vec3(1.0, 0.8, 0.55) * ring * uRingGain;
+          + mix(uColor, vec3(1.0), 0.35) * ring * uRingGain;
+        if (uRays > 0.0) {
+          // Three sets of thin beams of different widths, turning against one another.
+          float a = atan(vAt.y, vAt.x);
+          float b1 = 0.5 + 0.5 * sin(a * 6.0 + uSpin);
+          float b2 = 0.5 + 0.5 * sin(a * 11.0 - uSpin * 1.6 + 1.7);
+          float b3 = 0.5 + 0.5 * sin(a * 19.0 + uSpin * 0.7 + 4.1);
+          b1 *= b1 * b1;
+          b2 *= b2 * b2;
+          b3 *= b3 * b3 * b3;
+          float beams = 0.9 * b1 + 0.6 * b2 + 0.4 * b3;
+          light += uColor * beams * exp(-d * uRayFall) * smoothstep(0.0, 0.05, d) * uRays;
+        }
         gl_FragColor = vec4(light * fade, 1.0);
       }`,
     blending: AdditiveBlending,

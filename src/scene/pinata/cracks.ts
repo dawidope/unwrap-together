@@ -18,10 +18,35 @@ export interface Crack {
 /** How far from the middle of the map a hit can land (0.42 is about 45 degrees off the camera axis). */
 const REACH = 0.5
 
-/** The crack one hit leaves. The same seed gives the same crack on every screen. */
-export function crackPaths(seed: number, damage: number): Crack {
+/**
+ * Where on the map the blow with this seed lands. The first numbers the seed
+ * gives, so the crack, the flash and the torn paper all start at one place.
+ */
+export function crackOrigin(seed: number): [number, number] {
   const rnd = mulberry32(seed)
-  const size = 0.62 + 0.14 * Math.min(3, Math.max(1, damage))
+  const at = rnd() * Math.PI * 2
+  const away = Math.sqrt(rnd()) * REACH
+  return [Math.cos(at) * away, Math.sin(at) * away]
+}
+
+/** The point of the unit ball, in the star's own axes, that a point of the map stands for (front half). */
+export function mapToBall(x: number, y: number): [number, number, number] {
+  const rr = x * x + y * y
+  return [(2 * x) / (1 + rr), (2 * y) / (1 + rr), (1 - rr) / (1 + rr)]
+}
+
+/**
+ * The crack one hit leaves. The same seed gives the same crack on every
+ * screen. `wear` is how broken the star is once this blow has landed
+ * (total damage over `PINATA_HP`, 0..1): a fresh shell takes fine, short,
+ * many-branched cracks, a tired one splits wide and far.
+ */
+export function crackPaths(seed: number, damage: number, wear = 1): Crack {
+  const rnd = mulberry32(seed)
+  const w = Math.min(1, Math.max(0, wear))
+  const size = (0.62 + 0.14 * Math.min(3, Math.max(1, damage))) * (0.5 + 0.55 * w)
+  // Fine cracks branch more often.
+  const spurs = 0.5 - 0.2 * w
 
   const at = rnd() * Math.PI * 2
   const away = Math.sqrt(rnd()) * REACH
@@ -50,7 +75,7 @@ export function crackPaths(seed: number, damage: number): Crack {
       line.push(x, y)
 
       // Now and then a short spur splits off.
-      if (s > 0 && rnd() < 0.35) {
+      if (s > 0 && rnd() < spurs) {
         const spur = [x, y]
         let h = heading + (rnd() < 0.5 ? -0.95 : 0.95)
         let sx = x
@@ -75,17 +100,25 @@ export function crackPaths(seed: number, damage: number): Crack {
  * The cracks a screen that joins late draws on a star that is already
  * damaged. It never saw the hits, so it cannot show the same cracks as the
  * others; these are made up from the gift id, the same on every rejoin.
- * One crack per hit, as far as `damage` (1 to 3 a hit) allows.
+ * One crack per hit, as far as `damage` (1 to 3 a hit) allows. `wear` is the
+ * share of `hp` taken once that crack is there, as `crackPaths` wants it.
  */
-export function restoredCracks(giftId: string, damage: number, hits: number): { seed: number; damage: number }[] {
+export function restoredCracks(
+  giftId: string,
+  damage: number,
+  hits: number,
+  hp = damage,
+): { seed: number; damage: number; wear: number }[] {
   const total = Math.max(0, Math.round(damage))
   if (total === 0) return []
   const count = Math.min(total, Math.max(Math.ceil(total / 3), Math.round(hits)))
   const base = hashString(giftId)
-  return Array.from({ length: count }, (_, i) => ({
-    seed: (base + i) >>> 0,
-    damage: Math.floor(total / count) + (i < total % count ? 1 : 0),
-  }))
+  let sum = 0
+  return Array.from({ length: count }, (_, i) => {
+    const d = Math.floor(total / count) + (i < total % count ? 1 : 0)
+    sum += d
+    return { seed: (base + i) >>> 0, damage: d, wear: Math.min(1, sum / Math.max(1, hp)) }
+  })
 }
 
 /** Seconds a new crack takes to run out from the point of impact. */
@@ -99,16 +132,25 @@ const GROW = 0.16
 export class CrackField {
   readonly texture: CanvasTexture
   private readonly ctx: CanvasRenderingContext2D
+  /** Every crack that has stopped running, drawn once and kept. */
+  private readonly baked: CanvasRenderingContext2D
   private readonly size: number
-  private readonly cracks: Crack[] = []
+  /** The crack that is still running, if any. */
+  private running: Crack | null = null
+  private count = 0
   /** Growth of the newest crack, 0..1. */
   private grown = 1
 
   constructor(size: number) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = size
+    const keep = document.createElement('canvas')
+    keep.width = keep.height = size
     this.size = size
     this.ctx = canvas.getContext('2d')!
+    this.baked = keep.getContext('2d')!
+    this.baked.fillStyle = '#000'
+    this.baked.fillRect(0, 0, size, size)
     this.texture = new CanvasTexture(canvas)
     this.texture.colorSpace = NoColorSpace
     this.texture.minFilter = this.texture.magFilter = LinearFilter
@@ -116,23 +158,39 @@ export class CrackField {
     this.draw()
   }
 
-  /** A new crack. It runs out from the point of impact, unless it is `settled` already. */
-  add(seed: number, damage: number, settled = false): void {
-    this.cracks.push(crackPaths(seed, damage))
-    this.grown = settled ? 1 : 0
-    if (settled) this.draw()
+  /** How many cracks the star has. */
+  get length(): number {
+    return this.count
   }
 
-  reset(): void {
-    this.cracks.length = 0
-    this.grown = 1
-    this.draw()
+  /**
+   * A new crack. It runs out from the point of impact, unless it is `settled`
+   * already. `wear` is the star's damage share once the blow has landed.
+   */
+  add(seed: number, damage: number, settled = false, wear = 1): void {
+    // The one before stops where it would have ended.
+    if (this.running) this.paint(this.baked, this.running, 1)
+    this.count++
+    const crack = crackPaths(seed, damage, wear)
+    if (settled) {
+      this.paint(this.baked, crack, 1)
+      this.running = null
+      this.grown = 1
+      this.draw()
+    } else {
+      this.running = crack
+      this.grown = 0
+    }
   }
 
   /** Call every frame; redraws only while a crack is still running. */
   update(dt: number): void {
-    if (this.grown >= 1) return
+    if (!this.running) return
     this.grown = Math.min(1, this.grown + dt / GROW)
+    if (this.grown >= 1) {
+      this.paint(this.baked, this.running, 1)
+      this.running = null
+    }
     this.draw()
   }
 
@@ -140,90 +198,85 @@ export class CrackField {
     this.texture.dispose()
   }
 
-  /** Lays out either the holes or the lines of every crack as one path. */
-  private trace(part: 'holes' | 'lines'): void {
-    const { ctx, size, cracks } = this
+  /** Lays out either the hole or the lines of a crack as one path, `k` of the way grown. */
+  private trace(ctx: CanvasRenderingContext2D, crack: Crack, part: 'holes' | 'lines', k: number): void {
+    const { size } = this
     const px = (v: number) => (v * 0.5 + 0.5) * size
     const py = (v: number) => (0.5 - v * 0.5) * size
-    const last = cracks.length - 1
 
     ctx.beginPath()
-    cracks.forEach((crack, index) => {
-      // Ease out: the crack shoots off and slows.
-      const k = index === last ? 1 - (1 - this.grown) ** 2 : 1
-
-      if (part === 'holes') {
-        const { hole } = crack
-        const n = hole.length / 2
-        let cx = 0
-        let cy = 0
-        for (let i = 0; i < n; i++) {
-          cx += hole[i * 2] / n
-          cy += hole[i * 2 + 1] / n
-        }
-        const open = Math.min(1, k * 2)
-        for (let i = 0; i < n; i++) {
-          const x = px(cx + (hole[i * 2] - cx) * open)
-          const y = py(cy + (hole[i * 2 + 1] - cy) * open)
-          if (i === 0) ctx.moveTo(x, y)
-          else ctx.lineTo(x, y)
-        }
-        ctx.closePath()
-        return
+    if (part === 'holes') {
+      const { hole } = crack
+      const n = hole.length / 2
+      let cx = 0
+      let cy = 0
+      for (let i = 0; i < n; i++) {
+        cx += hole[i * 2] / n
+        cy += hole[i * 2 + 1] / n
       }
-
-      for (const line of crack.branches) {
-        const segments = line.length / 2 - 1
-        const reach = segments * k
-        ctx.moveTo(px(line[0]), py(line[1]))
-        for (let s = 0; s < segments && s < reach; s++) {
-          const share = Math.min(1, reach - s)
-          const x = line[s * 2] + (line[s * 2 + 2] - line[s * 2]) * share
-          const y = line[s * 2 + 1] + (line[s * 2 + 3] - line[s * 2 + 1]) * share
-          ctx.lineTo(px(x), py(y))
-        }
+      const open = Math.min(1, k * 2)
+      for (let i = 0; i < n; i++) {
+        const x = px(cx + (hole[i * 2] - cx) * open)
+        const y = py(cy + (hole[i * 2 + 1] - cy) * open)
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
       }
-    })
-  }
-
-  private stroke(): void {
-    const { ctx } = this
-    this.trace('holes')
-    ctx.fill()
-    ctx.stroke()
-    this.trace('lines')
-    ctx.stroke()
-  }
-
-  private draw(): void {
-    const { ctx, size } = this
-    const k = size / 256
-
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.shadowBlur = 0
-    ctx.shadowColor = 'transparent'
-    ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, size, size)
-
-    if (this.cracks.length) {
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.lineJoin = 'miter'
-      ctx.lineCap = 'round'
-      // The halo.
-      ctx.strokeStyle = ctx.fillStyle = 'rgb(0, 90, 0)'
-      ctx.shadowColor = 'rgb(0, 255, 0)'
-      ctx.shadowBlur = 16 * k
-      ctx.lineWidth = 3 * k
-      this.stroke()
-
-      // The crack.
-      ctx.strokeStyle = ctx.fillStyle = 'rgb(255, 0, 0)'
-      ctx.shadowColor = 'rgb(255, 0, 0)'
-      ctx.shadowBlur = 9 * k
-      ctx.lineWidth = 2 * k
-      this.stroke()
+      ctx.closePath()
+      return
     }
 
+    for (const line of crack.branches) {
+      const segments = line.length / 2 - 1
+      const reach = segments * k
+      ctx.moveTo(px(line[0]), py(line[1]))
+      for (let s = 0; s < segments && s < reach; s++) {
+        const share = Math.min(1, reach - s)
+        const x = line[s * 2] + (line[s * 2 + 2] - line[s * 2]) * share
+        const y = line[s * 2 + 1] + (line[s * 2 + 3] - line[s * 2 + 1]) * share
+        ctx.lineTo(px(x), py(y))
+      }
+    }
+  }
+
+  /** Adds one crack to a canvas, as light: the wide halo in green, the crack in red. */
+  private paint(ctx: CanvasRenderingContext2D, crack: Crack, grown: number): void {
+    const k = this.size / 256
+    // Ease out: the crack shoots off and slows.
+    const g = 1 - (1 - grown) ** 2
+    const stroke = () => {
+      this.trace(ctx, crack, 'holes', g)
+      ctx.fill()
+      ctx.stroke()
+      this.trace(ctx, crack, 'lines', g)
+      ctx.stroke()
+    }
+
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.lineJoin = 'miter'
+    ctx.lineCap = 'round'
+    // The halo.
+    ctx.strokeStyle = ctx.fillStyle = 'rgb(0, 90, 0)'
+    ctx.shadowColor = 'rgb(0, 255, 0)'
+    ctx.shadowBlur = 16 * k
+    ctx.lineWidth = 3 * k
+    stroke()
+    // The crack.
+    ctx.strokeStyle = ctx.fillStyle = 'rgb(255, 0, 0)'
+    ctx.shadowColor = 'rgb(255, 0, 0)'
+    ctx.shadowBlur = 9 * k
+    ctx.lineWidth = 2 * k
+    stroke()
+    ctx.restore()
+  }
+
+  /** The kept cracks, and over them the one that is running. */
+  private draw(): void {
+    const { ctx } = this
+    ctx.globalCompositeOperation = 'copy'
+    ctx.drawImage(this.baked.canvas, 0, 0)
+    ctx.globalCompositeOperation = 'source-over'
+    if (this.running) this.paint(ctx, this.running, this.grown)
     this.texture.needsUpdate = true
   }
 }

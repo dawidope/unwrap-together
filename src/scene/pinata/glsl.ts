@@ -1,4 +1,4 @@
-import type { IUniform, MeshStandardMaterial } from 'three'
+import { ShaderChunk, type IUniform, type MeshStandardMaterial } from 'three'
 
 /** Value noise and a height-to-normal helper, shared by the star's materials. */
 export const noiseGlsl = /* glsl */ `
@@ -44,6 +44,9 @@ vec3 jute(vec2 uv, vec3 p) {
  *  - `normal` replaces the object-space normal (must declare `objectNormal`),
  *  - `position` replaces the object-space position (must declare `transformed`),
  *  - `vertexEnd` runs after the position is known,
+ *  - `piece` places the vertex with `uPiece[piece]` (a float expression, the
+ *    index of the part of the star it belongs to) in place of the mesh's own
+ *    model matrix, so that every part can leave the star as a rigid body,
  *  - `fragment` runs after albedo, roughness, metalness, normal and emissive
  *    are set and before lighting, and may change any of them or discard.
  */
@@ -56,6 +59,7 @@ export function patchStandard(
     normal?: string
     position?: string
     vertexEnd?: string
+    piece?: string
     fragmentPars?: string
     fragment?: string
   },
@@ -67,6 +71,26 @@ export function patchStandard(
     if (o.normal) v = v.replace('#include <beginnormal_vertex>', o.normal)
     const begin = o.position ?? '#include <begin_vertex>'
     v = v.replace('#include <begin_vertex>', `${begin}\n${o.vertexEnd ?? ''}`)
+    if (o.piece) {
+      v = v
+        .replace(
+          '#include <defaultnormal_vertex>',
+          ShaderChunk.defaultnormal_vertex.replace(
+            'transformedNormal = normalMatrix * transformedNormal;',
+            `transformedNormal = mat3(viewMatrix) * (mat3(uPiece[int(${o.piece} + 0.5)]) * transformedNormal);`,
+          ),
+        )
+        .replace(
+          '#include <project_vertex>',
+          /* glsl */ `
+          vec4 mvPosition = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            mvPosition = instanceMatrix * mvPosition;
+          #endif
+          mvPosition = viewMatrix * (uPiece[int(${o.piece} + 0.5)] * mvPosition);
+          gl_Position = projectionMatrix * mvPosition;`,
+        )
+    }
     shader.vertexShader = v
 
     shader.fragmentShader = shader.fragmentShader

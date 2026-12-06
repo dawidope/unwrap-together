@@ -10,13 +10,15 @@ const GRAVITY = 9.8
 /** How each kind moves through the air and meets the floor, in the order of `BURST_KINDS`. */
 const BODY = [
   // shard: stiff paper shell, falls fast, clatters once
-  { drag: 1.9, weight: 0.62, bounce: 0.28, grip: 0.6, sway: 0.5, lift: 0.012 },
+  { drag: 1.9, weight: 0.62, bounce: 0.28, grip: 0.6, sway: 0.5, flutter: 0.3, lift: 0.012 },
   // candy: heavy, bounces and rolls
-  { drag: 0.55, weight: 1, bounce: 0.46, grip: 0.72, sway: 0, lift: 0.034 },
+  { drag: 0.55, weight: 1, bounce: 0.46, grip: 0.72, sway: 0, flutter: 0, lift: 0.034 },
   // confetti: all air, drifts down
-  { drag: 3.6, weight: 0.3, bounce: 0, grip: 0, sway: 2.6, lift: 0.003 },
+  { drag: 3.6, weight: 0.3, bounce: 0, grip: 0, sway: 3.2, flutter: 0.45, lift: 0.003 },
   // tissue: slower still
-  { drag: 3.1, weight: 0.23, bounce: 0, grip: 0, sway: 1.9, lift: 0.005 },
+  { drag: 3.1, weight: 0.23, bounce: 0, grip: 0, sway: 2.1, flutter: 0.6, lift: 0.005 },
+  // glitter: dust, it hangs
+  { drag: 4.4, weight: 0.2, bounce: 0, grip: 0, sway: 2.4, flutter: 0.2, lift: 0.002 },
 ].map((b) => ({ ...b, keep: Math.exp(-b.drag * FIXED_STEP) }))
 
 /** Speed lost per step by something sliding on the floor, and by its tumble. */
@@ -73,6 +75,25 @@ export function createBurstSim(capacity: number, floor = 0): BurstSim {
   }
 }
 
+/** Puts piece `i` where `p` says, around `origin`, at the start of its flight. */
+function place(s: BurstSim, i: number, p: BurstParticle, origin: readonly [number, number, number]): void {
+  const k = BURST_KINDS.indexOf(p.kind)
+  const o = i * 3
+  s.pos[o] = p.pos[0] + origin[0]
+  s.pos[o + 1] = p.pos[1] + origin[1]
+  s.pos[o + 2] = p.pos[2] + origin[2]
+  s.vel[o] = p.vel[0]
+  s.vel[o + 1] = p.vel[1]
+  s.vel[o + 2] = p.vel[2]
+  s.kind[i] = k
+  s.angle[i] = 0
+  s.omega[i] = Math.hypot(p.spin[0], p.spin[1], p.spin[2])
+  s.rest[i] = 0
+  // Flat pieces lie at slightly different heights, so they do not fight for the same depth.
+  s.lift[i] = BODY[k].lift * (k === 1 ? p.scale / 0.1 : 1 + 2 * ((i * 0.618034) % 1))
+  s.phase[i] = (i * 2.399963) % (Math.PI * 2)
+}
+
 /**
  * Puts the pieces around `origin`, the place the star hangs at rest. Nothing
  * else goes in: not how the star was swinging or turned at that moment,
@@ -89,26 +110,42 @@ export function loadBurstSim(
   s.awake = n
   s.time = 0
   for (let i = 0; i < n; i++) {
-    const p = particles[i]
-    const k = BURST_KINDS.indexOf(p.kind)
-    const o = i * 3
-    s.pos[o] = p.pos[0] + origin[0]
-    s.pos[o + 1] = p.pos[1] + origin[1]
-    s.pos[o + 2] = p.pos[2] + origin[2]
-    s.vel[o] = p.vel[0]
-    s.vel[o + 1] = p.vel[1]
-    s.vel[o + 2] = p.vel[2]
-    s.kind[i] = k
+    place(s, i, particles[i], origin)
     s.asleep[i] = 0
-    s.angle[i] = 0
-    s.omega[i] = Math.hypot(p.spin[0], p.spin[1], p.spin[2])
-    s.rest[i] = 0
-    // Flat pieces lie at slightly different heights, so they do not fight for the same depth.
-    s.lift[i] = BODY[k].lift * (k === 1 ? p.scale / 0.1 : 1 + 2 * ((i * 0.618034) % 1))
-    s.phase[i] = (i * 2.399963) % (Math.PI * 2)
   }
   remember(s)
   writeBurstSim(s, 1)
+}
+
+/**
+ * For a simulation that is fed a few pieces at a time (`spawnBurstSim`):
+ * every slot is there from the start, at rest, with nothing in it.
+ */
+export function idleBurstSim(s: BurstSim): void {
+  s.count = s.capacity
+  s.awake = 0
+  s.time = 0
+  s.asleep.fill(1)
+  s.pos.fill(0)
+  s.before.fill(0)
+  s.out.fill(0)
+}
+
+/** Slot `i` starts over as piece `p`, in flight from around `origin`; what lay there is gone. */
+export function spawnBurstSim(s: BurstSim, i: number, p: BurstParticle, origin: readonly [number, number, number]): void {
+  if (i < 0 || i >= s.count) return
+  place(s, i, p, origin)
+  if (s.asleep[i]) s.awake++
+  s.asleep[i] = 0
+  const o = i * 3
+  const b = i * OUT_STRIDE
+  for (const to of [s.before, s.out]) {
+    to[b] = s.pos[o]
+    to[b + 1] = s.pos[o + 1]
+    to[b + 2] = s.pos[o + 2]
+    to[b + 3] = 0
+    to[b + 4] = 0
+  }
 }
 
 function remember(s: BurstSim): void {
@@ -140,10 +177,14 @@ export function stepBurstSim(s: BurstSim): void {
     let vy = vel[o + 1] - GRAVITY * body.weight * h
     let vz = vel[o + 2]
 
-    // Paper does not fall straight: it slips from side to side.
+    // Paper does not fall straight: it slips from side to side as it turns,
+    // each piece in its own time, and falls slower while it is flat to the air.
     if (body.sway > 0 && rest[i] === 0) {
-      vx += body.sway * Math.sin(phase[i] + t * 5.3) * h
-      vz += body.sway * Math.cos(phase[i] * 1.7 + t * 4.1) * h
+      const a = phase[i] + angle[i] * body.flutter + t * 1.9
+      const flat = Math.sin(a)
+      vx += body.sway * flat * h
+      vz += body.sway * Math.cos(a * 0.83 + phase[i]) * h
+      vy += body.sway * 0.45 * flat * flat * h
     }
     vx *= body.keep
     vy *= body.keep

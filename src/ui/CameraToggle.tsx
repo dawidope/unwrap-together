@@ -10,9 +10,9 @@ export function CameraToggle(p: { on: boolean; onChange(on: boolean): void; fail
     return <p className="ut-cam" role="status">{p.failure === 'blocked' ? 'Camera blocked, emoji only' : 'No camera, emoji only'}</p>
   }
   return (
-    <button type="button" className="ut-cam" role="switch" aria-checked={p.on} onClick={() => p.onChange(!p.on)}>
+    <button type="button" className="ut-cam" role="switch" aria-checked={p.on} aria-label="Camera and mic" onClick={() => p.onChange(!p.on)}>
       <span className={p.on ? 'ut-cam-dot ut-on' : 'ut-cam-dot'} aria-hidden="true" />
-      Camera and mic
+      <span>Camera<span className="ut-wide"> and mic</span></span>
       <span className="ut-cam-state" aria-hidden="true">{p.on ? 'on' : 'off'}</span>
     </button>
   )

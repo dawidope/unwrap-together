@@ -18,7 +18,7 @@
   /* The block print: seven-point stars and sprigs, one shade up from the paper. */
   --print-tile:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='190' viewBox='0 0 220 190'%3E%3Cg fill='none' stroke='%232E6652' stroke-width='3.2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M55 14l7.400 21.600 21.300-8.300-12.300 19.300 19.800 11.500-22.800 2.400 3.300 22.600-16.700-15.600-16.700 15.600 3.300-22.600-22.800-2.400 19.800-11.500-12.300-19.300 21.300 8.300z'/%3E%3Cpath d='M165 109l7.400 21.600 21.300-8.300-12.300 19.300 19.800 11.500-22.800 2.400 3.300 22.600-16.700-15.600-16.700 15.600 3.300-22.600-22.800-2.400 19.800-11.500-12.300-19.300 21.300 8.300z'/%3E%3Cpath d='M150 22v46M150 32l-13-10M150 32l13-10M150 46l-15-11M150 46l15-11M150 60l-13-10M150 60l13-10'/%3E%3Cpath d='M40 117v46M40 127l-13-10M40 127l13-10M40 141l-15-11M40 141l15-11M40 155l-13-10M40 155l13-10'/%3E%3C/g%3E%3Cg fill='%232E6652'%3E%3Ccircle cx='108' cy='10' r='4'/%3E%3Ccircle cx='110' cy='98' r='4'/%3E%3Ccircle cx='205' cy='60' r='4'/%3E%3Ccircle cx='4' cy='96' r='4'/%3E%3C/g%3E%3C/svg%3E");
   /* The one texture: long paper fibres on the manila card. */
-  --fibre:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.04 .9' numOctaves='2' seed='5'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .22 0 0 0 0 .08 0 0 0 .5 -.2'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23f)'/%3E%3C/svg%3E");
+  --fibre:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.04 .9' numOctaves='2' seed='5'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .22 0 0 0 0 .08 0 0 0 .38 -.16'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23f)'/%3E%3C/svg%3E");
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px);
   --gutter:16px;
@@ -175,11 +175,11 @@
 .ut-colophon{position:relative;z-index:1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;color:var(--soft);font-size:14px;
   padding:14px calc(22px + var(--safe-r)) calc(24px + var(--safe-b)) calc(22px + var(--safe-l))}
 
-@media (min-width:1080px){
+@media (min-width:1080px) and (orientation:landscape){
   .ut-land-screen{min-height:max(var(--screen-h),720px);justify-content:center;padding:40px 72px}
   .ut-hero-drop{background:radial-gradient(60% 70% at 69% 52%,#47836A 0%,#2F6350 45%,var(--paper) 100%)}
   .ut-hero-obj{left:69%;top:28%;height:48%}
-  .ut-land-screen>.ut-print{-webkit-mask-image:radial-gradient(46% 58% at 69% 52%,transparent 58%,#000 100%);mask-image:radial-gradient(46% 58% at 69% 52%,transparent 58%,#000 100%)}
+  .ut-land-screen>.ut-print{-webkit-mask-image:radial-gradient(46% 58% at 69% 52%,transparent 58%,#000 100%),linear-gradient(#000 72%,transparent 96%);mask-image:radial-gradient(46% 58% at 69% 52%,transparent 58%,#000 100%),linear-gradient(#000 72%,transparent 96%);-webkit-mask-composite:source-in;mask-composite:intersect}
   .ut-land-nav{right:48px;top:22px}
   .ut-land-tag{margin:0;transform:rotate(-2.6deg);transform-origin:50% 38px;--cut:64px;--tag-top:78px;--tag-x:40px;--tag-b:34px;--eye:34px;--eye-top:22px}
   .ut-land-tag .ut-wordmark{font-size:20px;margin-bottom:14px}
@@ -191,6 +191,7 @@
   .ut-land-row .ut-btn small{font-size:13.5px}
   .ut-land-also{margin-top:6px}
   .ut .ut-d-only{display:inline}
+  .ut .ut-land-nav a.ut-d-only{display:inline-flex}
   .ut .ut-m-only{display:none}
   .ut-how,.ut-server{padding-left:72px;padding-right:72px}
   .ut-how{padding-top:64px}
@@ -279,6 +280,7 @@ p.ut-cam{cursor:default}
 .ut-cam-dot{width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor}
 .ut-cam-dot.ut-on{background:var(--twine);border-color:var(--cream)}
 .ut-cam-state{font-weight:700}
+@media (max-width:479.98px){.ut-cam .ut-wide{display:none}}
 .ut-consent h3{font-size:22px;line-height:1.15;margin:12px 0 4px;overflow-wrap:anywhere}
 .ut-consent p{font-size:14px;line-height:1.4;color:var(--ink-soft)}
 .ut-strip{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;background:var(--ink);padding:5px 5px 4px;list-style:none;margin:0;border-radius:2px}
@@ -389,8 +391,8 @@ p.ut-cam{cursor:default}
 .ut-qrcode{display:block;width:92px;height:92px;border-radius:4px}
 .ut-lobby-send .ut-stack{gap:8px;align-content:stretch}
 .ut-lobby-send .ut-btn{min-height:44px;padding:0 14px;font-size:17px}
-.ut-foot{display:flex;justify-content:space-between;gap:12px;margin-top:8px;min-height:20px;font-size:13px;font-weight:500;color:var(--ink-soft)}
-.ut-foot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ut-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;margin-top:8px;min-height:20px;font-size:13px;font-weight:500;color:var(--ink-soft)}
+.ut-foot span{min-width:0}
 .ut-lobby .ut-wait{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:.08em}
 
 /* HUD */
@@ -469,7 +471,7 @@ p.ut-cam{cursor:default}
   .ut-lobby,.ut-hud-wrap,.ut-reveal{max-width:410px}
   .ut-cue{transform:rotate(-1.6deg);margin:0;--cut:38px;--tag-top:50px;--tag-b:24px;--eye:26px;--eye-top:12px}
   .ut-cue .ut-tag-card{padding-left:28px;padding-right:28px}
-  .ut-hud-title{font-size:56px}
+  .ut-hud-title{font-size:46px}
   .ut-hud-title.ut-hud-wait{font-size:30px}
   .ut-roles{font-size:15px}
   .ut-wait{font-size:32px}

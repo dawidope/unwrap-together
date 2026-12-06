@@ -4,6 +4,8 @@ import { PEEL_REVEAL_RATIO, TILE_COUNT } from '../../shared/rules'
 import { useLive } from '../pages/gift/liveStore'
 import { Tag } from './Tag'
 
+const cap = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+
 /**
  * The box's cue, on the tag under it. While the ribbon is on: "Pull together", with each
  * grip in numbers under the gauge the twine has become. Then the
@@ -24,7 +26,7 @@ export function HudBox(p: {
   const giver = p.role === 'giver'
   const mine = giver ? pull.giver : pull.recipient
   const theirs = giver ? pull.recipient : pull.giver
-  const partner = giver ? p.to : p.from
+  const partner = cap(giver ? p.to : p.from)
   const pct = (n: number) => Math.round(n * 100)
   const off = Math.min(1, peeled / PEEL_REVEAL_RATIO)
 
@@ -43,7 +45,7 @@ export function HudBox(p: {
         <p className="ut-roles">First, the ribbon.</p>
         <h2 className="ut-hud-title">{p.role === 'spectator' ? 'Watch.' : 'Pull together.'}</h2>
         {p.role === 'spectator' ? (
-          <div className="ut-gauge-cap"><span><b>{p.to} {pct(pull.recipient)}%</b></span><span><b>{p.from} {pct(pull.giver)}%</b></span></div>
+          <div className="ut-gauge-cap"><span><b>{cap(p.to)} {pct(pull.recipient)}%</b></span><span><b>{cap(p.from)} {pct(pull.giver)}%</b></span></div>
         ) : (
           <div className="ut-gauge-cap"><span><b>You {pct(mine)}%</b></span><span><b>{partner} {pct(theirs)}%</b></span></div>
         )}

@@ -8,13 +8,12 @@ import { roomEvents, type RoomEvent } from '../../net/events'
 import { NO_SHADOW_LAYER } from '../GroundShadow'
 import { getQualityTier } from '../quality'
 import { sceneTheme } from '../theme'
-import { BowAnchor } from './BowAnchor'
 import { createHands } from './hands'
 import { attachInput, pointerRay } from './input'
 import { BOX_YAW, FACES, facePoint, hitPaper, type PaperHit } from './layout'
 import { Lid, type LidDrive, type Reveal } from './Lid'
 import { createPaper } from './peelMaterial'
-import { KNOT_Y, Ribbon, createRibbon } from './Ribbon'
+import { Ribbon, createRibbon } from './Ribbon'
 import { createRings } from './rings'
 import { createTearing } from './tearing'
 import { missingTiles, tilesAlongStroke } from './tiles'
@@ -329,7 +328,6 @@ function BoxOfLook(p: BoxProps) {
         </Lid>
         <primitive object={parts.paper.mesh} />
         <Ribbon rig={parts.ribbon} />
-        <BowAnchor position={[0, KNOT_Y, 0]} tied={() => state.phase === 'together'} />
       </group>
       <primitive object={parts.rings.mesh} />
     </>

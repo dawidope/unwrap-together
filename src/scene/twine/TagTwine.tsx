@@ -139,7 +139,7 @@ export function TagTwine(p: { low: boolean; still: boolean }): JSX.Element {
     [parts],
   )
 
-  useFrame(({ camera, size }, delta) => {
+  useFrame(({ camera }, delta) => {
     const tag = tagAnchor.get()
     if (!tag.visible) {
       parts.group.visible = false
@@ -149,7 +149,7 @@ export function TagTwine(p: { low: boolean; still: boolean }): JSX.Element {
     const cam = camera as PerspectiveCamera
     cam.updateMatrixWorld()
     cam.getWorldDirection(forward)
-    ray.set((tag.x / size.width) * 2 - 1, 1 - (tag.y / size.height) * 2, 0.5).unproject(cam).sub(cam.position).normalize()
+    ray.set(tag.x * 2 - 1, 1 - tag.y * 2, 0.5).unproject(cam).sub(cam.position).normalize()
     const depth = at.copy(TIED_AT).sub(cam.position).dot(forward) - TAG_NEARER
     end.copy(cam.position).addScaledVector(ray, depth / ray.dot(forward))
 
@@ -162,6 +162,11 @@ export function TagTwine(p: { low: boolean; still: boolean }): JSX.Element {
   })
 
   return <primitive object={parts.group} />
+}
+
+/** Point `i` of the hanging curve, in the scene: `level` is the way the twine runs on the level. */
+function point(curve: Float32Array, i: number, out: Vector3): Vector3 {
+  return out.copy(TIED_AT).addScaledVector(level, curve[i * 2]).setY(TIED_AT.y + curve[i * 2 + 1])
 }
 
 /** Lays the twine from the knot of the bow to `to`: a hanging curve in the upright plane through both. */
@@ -184,12 +189,11 @@ function lay(
   const position = parts.geometry.attributes.position as BufferAttribute
   const normal = parts.geometry.attributes.normal as BufferAttribute
   const uv = parts.geometry.attributes.uv as BufferAttribute
-  const point = (i: number, out: Vector3) => out.copy(TIED_AT).addScaledVector(level, curve[i * 2]).setY(TIED_AT.y + curve[i * 2 + 1])
   let run = 0
   for (let i = 0; i <= along; i++) {
-    point(i, at)
-    point(Math.max(0, i - 1), before)
-    point(Math.min(along, i + 1), after)
+    point(curve, i, at)
+    point(curve, Math.max(0, i - 1), before)
+    point(curve, Math.min(along, i + 1), after)
     if (i) run += at.distanceTo(before)
     tangent.subVectors(after, before).normalize()
     lift.crossVectors(side, tangent).normalize()

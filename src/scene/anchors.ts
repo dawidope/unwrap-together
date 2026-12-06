@@ -1,31 +1,25 @@
 /**
- * Points of the 3D scene that the page hangs things on, as positions on the screen.
+ * Points on the screen that the page and the 3D scene agree on, without either knowing how the
+ * other is laid out.
  *
- * `bowAnchor` is the knot of the bow on the wrapped box: the place the UI's twine is tied to. The
- * box writes it every frame (see `box/BowAnchor.tsx`), on the landing page and on the gift page
- * alike, so the page never has to know where the camera is.
+ * `tagAnchor` is the eyelet of the landing page's tag. The page writes where it is on the Stage's
+ * canvas (`pages/LandingTwine.tsx`) and the scene hangs the far end of its twine there, behind the
+ * tag (`twine/TagTwine.tsx`).
  *
- * - `x`, `y` are CSS px from the top left corner of the Stage's canvas (not of the page: add the
- *   canvas's own `getBoundingClientRect()` if the canvas does not fill what you draw in).
- * - `visible` is true while there is a tied bow on the screen. It is false before the first frame,
- *   once the ribbon has been pulled off, on the piñata, and when no box is mounted; `x` and `y`
- *   then keep their last values.
+ * - `x`, `y` are shares of the canvas, 0..1 from its top left corner: the eyelet's place divided
+ *   by the size of the canvas's own `getBoundingClientRect()`. Shares, not px, so the scene never
+ *   has to hold the same idea of the canvas's size as the page at the same moment (during a resize
+ *   the two differ for a frame or two).
+ * - `visible` false means there is no eyelet to tie to (no tag on this screen, or a layout that has
+ *   no twine); `x` and `y` then keep their last values.
  *
- * `tagAnchor` runs the other way: the page writes where the eyelet of its tag is, in the same
- * units (CSS px from the top left of the Stage's canvas), and the scene hangs the far end of its
- * twine there, behind the tag (see `twine/TagTwine.tsx`). `visible` false means there is no eyelet
- * to tie to (no tag on this screen, or a layout that has no twine).
+ * It is a store, not React state: nothing re-renders when it changes. Read it in the frame loop
+ * (`tagAnchor.get()`), or subscribe:
  *
- * It is a store, not React state: nothing re-renders when it changes. Read it in an animation
- * frame, or subscribe and write the numbers straight into the DOM:
+ *   useEffect(() => tagAnchor.subscribe(({ x, y, visible }) => { ... }), [])
  *
- *   useEffect(() => bowAnchor.subscribe(({ x, y, visible }) => {
- *     path.setAttribute('d', twineTo(x, y))
- *     path.style.opacity = visible ? '1' : '0'
- *   }), [])
- *
- * `subscribe` calls back at once with the current value, then whenever the anchor moves by a
- * quarter of a pixel or shows or hides, and returns the function that unsubscribes. The object
+ * `subscribe` calls back at once with the current value, then whenever the anchor moves by more
+ * than the store's step or shows or hides, and returns the function that unsubscribes. The object
  * handed to listeners is always the same one; copy what you keep.
  */
 export interface ScreenAnchor {
@@ -38,14 +32,12 @@ export interface AnchorStore {
   /** The current value. The same object every time. */
   get(): Readonly<ScreenAnchor>
   subscribe(listener: (anchor: Readonly<ScreenAnchor>) => void): () => void
-  /** For the scene: where the anchor is now. Listeners hear of it only if it moved or changed. */
+  /** For whoever knows where the anchor is: its place now. Listeners hear of it only if it moved or changed. */
   set(x: number, y: number, visible: boolean): void
 }
 
-/** Movements smaller than this, in CSS px, are not worth telling anybody about. */
-const STEP = 0.25
-
-export function createAnchor(): AnchorStore {
+/** An anchor whose listeners are not told of movements smaller than `step`, in the units it is written in. */
+export function createAnchor(step = 0.25): AnchorStore {
   const value: ScreenAnchor = { x: 0, y: 0, visible: false }
   // A new array on every change of who listens, so telling them is a plain loop: nothing is
   // allocated per frame, and a listener may unsubscribe while being told.
@@ -65,7 +57,7 @@ export function createAnchor(): AnchorStore {
         if (!value.visible) return
         value.visible = false
       } else {
-        if (value.visible && Math.abs(x - value.x) < STEP && Math.abs(y - value.y) < STEP) return
+        if (value.visible && Math.abs(x - value.x) < step && Math.abs(y - value.y) < step) return
         value.x = x
         value.y = y
         value.visible = true
@@ -76,8 +68,5 @@ export function createAnchor(): AnchorStore {
   }
 }
 
-/** The knot of the bow on the wrapped box, on the screen. */
-export const bowAnchor: AnchorStore = createAnchor()
-
-/** The eyelet of the page's tag, on the screen: written by the page, read by the scene's twine. */
-export const tagAnchor: AnchorStore = createAnchor()
+/** The eyelet of the landing's tag, as shares of the canvas: written by the page, read by the scene's twine. A step is a fiftieth of a pixel on a 4K canvas. */
+export const tagAnchor: AnchorStore = createAnchor(5e-6)

@@ -1,11 +1,11 @@
 import { useEffect, useRef, type JSX } from 'react'
 import { tagAnchor } from '../scene/anchors'
-import { BESIDE } from './LandingHero'
+import { BESIDE } from './landingLayout'
 
 /**
  * The twine of the landing runs from the eyelet of the tag to the bow on the gift. The twine itself
  * is in the 3D scene (`scene/twine/TagTwine`), so it is lit, hangs and is hidden by the bow like
- * everything else there; this tells the scene where the tag's eyelet is on the canvas (`tagAnchor`),
+ * everything else there; this tells the scene where the tag's eyelet is on the canvas (`tagAnchor`, as shares of it),
  * and keeps telling it as the tag settles and the window is resized.
  *
  * Only where the tag lies beside the gift. On a phone the tag is the bottom sheet, straight under
@@ -27,7 +27,9 @@ export function LandingTwine(): JSX.Element {
       if (!eyelet || !canvas || !beside.matches) return tagAnchor.set(0, 0, false)
       const e = eyelet.getBoundingClientRect()
       const c = canvas.getBoundingClientRect()
-      tagAnchor.set(e.left + e.width / 2 - c.left, e.top + e.height / 2 - c.top, true)
+      if (!c.width || !c.height) return tagAnchor.set(0, 0, false)
+      // As shares of the canvas, so the scene need not agree with the page about its size this very frame.
+      tagAnchor.set((e.left + e.width / 2 - c.left) / c.width, (e.top + e.height / 2 - c.top) / c.height, true)
     }
     const ask = () => {
       if (!raf) raf = requestAnimationFrame(lay)

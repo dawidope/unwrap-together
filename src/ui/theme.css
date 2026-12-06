@@ -147,11 +147,12 @@ a.ut-wordmark{display:flex;align-items:center;min-height:44px;width:fit-content}
 .ut-hero-obj svg{display:block;width:100%;height:100%;overflow:visible}
 .ut-land-screen>.ut-print{z-index:1;opacity:.9;-webkit-mask-image:radial-gradient(100% 44% at 50% 37%,transparent 62%,#000 100%);mask-image:radial-gradient(100% 44% at 50% 37%,transparent 62%,#000 100%)}
 .ut-land-twine{position:absolute;inset:0;z-index:3;pointer-events:none}
+/* The card is cut away under the eyelet a little wider than the hole (the brass ring covers the rest), so no card shows inside the ring. */
 /* The landing's tag is tied on: its eyelet is a real hole (the scene's twine shows through it, see LandingTwine), and a loop of the
    same twine comes through the hole and over the top edge of the card. */
 .ut-land-tag{--hole:transparent}
-.ut-land-tag>.ut-tag-card{-webkit-mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.15),#000 calc(var(--eye)*.15 + .7px));
-  mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.15),#000 calc(var(--eye)*.15 + .7px))}
+.ut-land-tag>.ut-tag-card{-webkit-mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.2),#000 calc(var(--eye)*.2 + .7px));
+  mask-image:radial-gradient(circle at 50% calc(var(--eye-top) + var(--eye)/2),transparent calc(var(--eye)*.2),#000 calc(var(--eye)*.2 + .7px))}
 .ut-land-tag>.ut-eyelet::before,.ut-land-tag>.ut-eyelet::after{content:"";position:absolute;left:50%;bottom:50%;width:4.6px;margin-left:-2.3px;
   height:calc(var(--eye-top) + var(--eye)/2 + 1px);border-radius:2px 2px 1.5px 1.5px;transform-origin:50% 100%;
   background:linear-gradient(90deg,rgba(40,10,6,.4),transparent 36%,rgba(255,255,255,.24) 54%,rgba(40,10,6,.34)),repeating-linear-gradient(-58deg,var(--twine) 0 3.1px,#F3EDE0 3.1px 6.2px);

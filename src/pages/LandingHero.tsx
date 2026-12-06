@@ -1,11 +1,10 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BoxArt } from '../ui/SetArt'
+import { BESIDE } from './landingLayout'
 
 // The studio and three.js come after the headline has painted.
 const LandingStage = lazy(() => import('./LandingStage'))
 
-/** The condition under which theme.css lays the tag to the left of the gift; the scene frames the gift to match. */
-export const BESIDE = '(min-width:1080px) and (orientation:landscape)'
 
 function useBeside(): boolean {
   const [beside, setBeside] = useState(() => matchMedia(BESIDE).matches)

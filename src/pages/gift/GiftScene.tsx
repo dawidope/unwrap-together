@@ -1,6 +1,6 @@
 import { useThree } from '@react-three/fiber'
 import { memo, useEffect, type JSX } from 'react'
-import type { GiftPublic, Phase, Role, RoomState } from '../../../shared/protocol'
+import type { GiftPublic, Phase, Role, RoomState, TailPoint } from '../../../shared/protocol'
 import { Box } from '../../scene/box/Box'
 import { Pinata } from '../../scene/pinata/Pinata'
 import { Polaroid } from '../../scene/Polaroid'
@@ -36,7 +36,7 @@ export interface GiftSceneProps {
   beats: BeatCalls
   /** The giver's own hand on the rope, for the HUD. */
   onRope(x: number, y: number): void
-  onPull(amount: number): void
+  onPull(amount: number, p?: TailPoint): void
   onPeel(tiles: number[]): void
 }
 

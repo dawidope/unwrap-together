@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, type JSX } from 'react'
 import { Color, Matrix4, Ray, Vector3, type Group } from 'three'
-import type { LookId, Role } from '../../../shared/protocol'
+import type { LookId, Role, TailPoint } from '../../../shared/protocol'
 import { PEEL_REVEAL_RATIO, TILE_COUNT, TILE_GRID, clamp01 } from '../../../shared/rules'
 import { sfx } from '../../audio/sfx'
 import { roomEvents, type RoomEvent } from '../../net/events'
@@ -33,8 +33,11 @@ export type BoxProps = {
    * changes later (a reconnect, a tab that slept), those still on come off.
    */
   peeled?: readonly number[]
-  /** Both roles, about ten times a second while an end is held; 0 on release. */
-  onPull(amount: number): void
+  /**
+   * Both roles, 25 times a second while an end is held, with where that end is in the box's own space
+   * (for the room to pass on, so the other screen shows this hand where it is); 0 and no position on release.
+   */
+  onPull(amount: number, p?: TailPoint): void
   /** The recipient's new tiles, batched every 100 ms. */
   onPeel(tiles: number[]): void
   /**
@@ -186,7 +189,7 @@ function BoxOfLook(p: BoxProps) {
   // What the room says happened.
   useEffect(() => {
     const onEvent = (e: RoomEvent) => {
-      if (e.t === 'pull') parts.hands.receive(e.role, e.amount, performance.now(), props.current.role)
+      if (e.t === 'pull') parts.hands.receive(e.role, e.amount, performance.now(), props.current.role, e.p)
       // The phase is read from the props: the frame loop's copy can be a frame behind.
       else if (e.t === 'peel' && (props.current.phase ?? 'together') !== 'together') theirPeel(e.tiles)
     }

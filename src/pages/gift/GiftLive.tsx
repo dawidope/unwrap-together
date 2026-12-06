@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
-import type { GiftPublic, Role, RoomState } from '../../../shared/protocol'
+import type { GiftPublic, Role, RoomState, TailPoint } from '../../../shared/protocol'
 import { sfx } from '../../audio/sfx'
 import { getGift } from '../../lib/api'
 import { Stage } from '../../scene/Stage'
@@ -210,8 +210,8 @@ export function GiftLive(p: {
   const onRope = useCallback((x: number, y: number) => hud.current?.rope(x, y), [])
   const { pulled, peeledMore } = box
   const onPull = useCallback(
-    (amount: number) => {
-      line.send({ t: 'pull', amount })
+    (amount: number, p?: TailPoint) => {
+      line.send(p ? { t: 'pull', amount, p } : { t: 'pull', amount })
       pulled(amount)
       if (amount > 0) markActed('pull')
     },

@@ -11,6 +11,14 @@ export const SWING_COOLDOWN_MS = 350
 export const PINATA_INTRO_MS = 3000            // 'together' phase length in pinata mode
 export const MAX_FRAME_BYTES = 65_536
 export const MAX_FRAMES_PER_SEC = 12
+/**
+ * What one socket may say to the room in words (JSON): this many messages a second for as long as it
+ * likes, and this many at once after a silence. A hand on the ribbon is 25 a second, the piñata rope 30,
+ * signalling a few more; a tab that wakes up sends a second or two's worth in one go. More than that is
+ * not a person, and is dropped unheard.
+ */
+export const MAX_MSGS_PER_SEC = 60
+export const MAX_MSG_BURST = 120
 /** WebRTC signalling through the room: one message's JSON, at most, and how many a sender may pass on per second. */
 export const MAX_RTC_CHARS = 65_536
 export const MAX_RTC_PER_SEC = 50

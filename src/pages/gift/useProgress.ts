@@ -3,6 +3,7 @@ import type { Role, RoomState } from '../../../shared/protocol'
 import { getReaction } from '../../lib/api'
 import { roomEvents } from '../../net/events'
 import { useLive } from './liveStore'
+import { createPullNotes } from './pullNotes'
 
 /** How broken the star is: the room's count when we joined, then every hit as it lands. */
 export function usePinataProgress(room: RoomState): { damage: number; hits: number; hp: number } {
@@ -24,36 +25,31 @@ export function usePinataProgress(room: RoomState): { damage: number; hits: numb
   return { ...now, hp: room.pinata.hp }
 }
 
-/** A pull that has not been repeated for this long has been let go. */
-const PULL_STALE_MS = 450
-
 /**
  * Keeps the live store's picture of the box: how hard each end of the ribbon
  * is pulled right now, and how many tiles are off. `pulled` and `peeledMore`
  * are for this screen's own hands, which the room does not echo back. Nothing
- * here is page state: a pull or a tear renders the HUD and the gauge only.
+ * here is page state: a pull or a tear renders the HUD and the gauge only,
+ * and a pull only when what they show of it has changed (`createPullNotes`).
  */
 export function useBoxProgress(room: RoomState, you: Role) {
-  const timers = useRef<{ giver?: ReturnType<typeof setTimeout>; recipient?: ReturnType<typeof setTimeout> }>({})
-
-  const note = useCallback((role: 'giver' | 'recipient', amount: number) => {
-    const set = (value: number) =>
-      useLive.setState((s) => (s.pull[role] === value ? s : { pull: { ...s.pull, [role]: value } }))
-    set(amount)
-    clearTimeout(timers.current[role])
-    if (amount > 0) timers.current[role] = setTimeout(() => set(0), PULL_STALE_MS)
-  }, [])
+  const notes = useRef<ReturnType<typeof createPullNotes>>(null)
+  if (notes.current === null) {
+    notes.current = createPullNotes((role, value) =>
+      useLive.setState((s) => (s.pull[role] === value ? s : { pull: { ...s.pull, [role]: value } })),
+    )
+  }
+  const note = useCallback((role: 'giver' | 'recipient', amount: number) => notes.current!.note(role, amount), [])
 
   useEffect(() => {
-    const held = timers.current
+    const held = notes.current!
     const off = roomEvents.on((e) => {
       if (e.t === 'pull' && e.role !== 'spectator') note(e.role, e.amount)
       else if (e.t === 'peel') useLive.setState((s) => ({ peeled: s.peeled + e.tiles.length }))
     })
     return () => {
       off()
-      clearTimeout(held.giver)
-      clearTimeout(held.recipient)
+      held.stop()
     }
   }, [note])
 

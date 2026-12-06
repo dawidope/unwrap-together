@@ -4,7 +4,7 @@ import { MemoryStore } from './store.ts'
 import { sha256Hex } from '../shared/ids.ts'
 import type { GiftRecord } from './gift.ts'
 import type { ServerMsg } from '../shared/protocol.ts'
-import { MAX_FRAMES_PER_SEC, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
+import { MAX_FRAMES_PER_SEC, MAX_MSGS_PER_SEC, MAX_MSG_BURST, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
 
 class FakeSocket implements SocketLike {
   sent: (string | Uint8Array)[] = []
@@ -199,6 +199,72 @@ describe('Rooms', () => {
     giver.emitJson({ t: 'rtc', data: { kind: 'offer', sdp: 'x'.repeat(MAX_RTC_CHARS - 100) } })
     await flush()
     expect(rtc()).toHaveLength(1)
+  })
+
+  it('drops JSON messages over the per-socket rate', async () => {
+    const g = await makeGift()
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    const pulls = () => giver.msgs().filter((m) => m.t === 'pull')
+    // A flood, all at once: what the burst allows gets through (the hello took one), the rest is dropped
+    // without a word, without changing the room, and without being passed on.
+    for (let i = 0; i < 500; i++) rec.emitJson({ t: 'pull', amount: i < 400 ? 0.3 : 0.9 })
+    await flush()
+    expect(pulls()).toHaveLength(MAX_MSG_BURST - 1)
+    expect(pulls().every((m) => m.t === 'pull' && m.amount === 0.3)).toBe(true)
+    expect(rec.msgs().filter((m) => m.t === 'error')).toHaveLength(0)
+    // Rubbish counts against the same allowance: it is not answered either, once that is spent.
+    for (let i = 0; i < 50; i++) rec.emit('not json')
+    await flush()
+    expect(rec.msgs().filter((m) => m.t === 'error')).toHaveLength(0)
+    // The other socket is not held back by it.
+    giver.emitJson({ t: 'pull', amount: 0.5 })
+    await flush()
+    expect(rec.msgs().filter((m) => m.t === 'pull')).toHaveLength(1)
+    // It comes back at the sustained rate, up to the burst and no further.
+    await vi.advanceTimersByTimeAsync(500)
+    for (let i = 0; i < 200; i++) rec.emitJson({ t: 'pull', amount: 0.4 })
+    await flush()
+    expect(pulls()).toHaveLength(MAX_MSG_BURST - 1 + MAX_MSGS_PER_SEC / 2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    for (let i = 0; i < 500; i++) rec.emitJson({ t: 'pull', amount: 0.4 })
+    await flush()
+    expect(pulls()).toHaveLength(MAX_MSG_BURST - 1 + MAX_MSGS_PER_SEC / 2 + MAX_MSG_BURST)
+  })
+
+  it('lets a hand on the ribbon through untouched: 25 pulls a second, both seats, a camera signalling, a tab waking up', async () => {
+    const g = await makeGift()
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    const got = (s: FakeSocket) => s.msgs().filter((m) => m.t === 'pull')
+    // Ten seconds of both holding their ends (below the mark, so the ribbon stays tied), with ice trickling.
+    for (let i = 0; i < 250; i++) {
+      giver.emitJson({ t: 'pull', amount: 0.5, p: [-1.2, 0.3, 0.6] })
+      rec.emitJson({ t: 'pull', amount: 0.5, p: [-0.3, 0.3, 1.2] })
+      if (i % 5 === 0) rec.emitJson({ t: 'rtc', data: { kind: 'ice', candidate: { candidate: `c${i}`, sdpMid: '0' } } })
+      await vi.advanceTimersByTimeAsync(40)
+    }
+    expect(got(rec)).toHaveLength(250)
+    expect(got(giver)).toHaveLength(250)
+    expect(giver.msgs().filter((m) => m.t === 'rtc')).toHaveLength(50)
+    // A tab that slept sends what it held back in one go: two seconds' worth still passes.
+    for (let i = 0; i < 50; i++) rec.emitJson({ t: 'pull', amount: 0.5, p: [-0.3, 0.3, 1.2] })
+    rec.emitJson({ t: 'pull', amount: 0 })
+    await flush()
+    expect(got(giver)).toHaveLength(301)
+  })
+
+  it('lets the piñata rope through at thirty a second', async () => {
+    const g = await makeGift({ mode: 'pinata' })
+    const giver = await join(g.id, 'g', KEY)
+    const rec = await join(g.id, 'r')
+    await vi.advanceTimersByTimeAsync(4000)
+    const before = rec.msgs().filter((m) => m.t === 'rope').length
+    for (let i = 0; i < 300; i++) {
+      giver.emitJson({ t: 'rope', x: 0.1, y: 0.1 })
+      await vi.advanceTimersByTimeAsync(1000 / 30)
+    }
+    expect(rec.msgs().filter((m) => m.t === 'rope').length - before).toBe(300)
   })
 
   it('rate-limits rtc per sender', async () => {

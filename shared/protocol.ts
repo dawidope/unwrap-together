@@ -34,9 +34,14 @@ export interface RtcCandidate {
   usernameFragment?: string
 }
 
+/** A point in the box's own space: x, y (up from the floor), z. The box is about 1.3 wide and 1.1 high. */
+export type TailPoint = [number, number, number]
+
 export type ClientMsg =
   | { t: 'hello'; clientId: string; giverKey?: string }
-  | { t: 'pull'; amount: number }                  // box, both roles
+  // box, both roles. `p` is where the end of your tail is while you hold it, in the box's own space
+  // (the same on every screen); left out when you let go, and by clients that do not know of it.
+  | { t: 'pull'; amount: number; p?: TailPoint }
   | { t: 'peel'; tiles: number[] }                 // box, recipient only
   | { t: 'rope'; x: number; y: number }            // pinata, giver only, -1..1
   | { t: 'swing'; hit: boolean; power: number }    // pinata, recipient only, 0..1
@@ -47,7 +52,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: 'welcome'; you: Role; state: RoomState; gift: GiftPublic }
   | { t: 'state'; state: RoomState }
-  | { t: 'pull'; role: Role; amount: number }
+  | { t: 'pull'; role: Role; amount: number; p?: TailPoint }
   | { t: 'peel'; tiles: number[] }
   | { t: 'rope'; x: number; y: number }
   | { t: 'hit'; damage: number; total: number; crackSeed: number }

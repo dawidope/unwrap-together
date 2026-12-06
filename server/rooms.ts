@@ -1,6 +1,6 @@
 import type { ClientMsg, ServerMsg } from '../shared/protocol.ts'
 import { FRAME_ROLE_BYTE } from '../shared/protocol.ts'
-import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
+import { MAX_FRAME_BYTES, MAX_FRAMES_PER_SEC, MAX_MSGS_PER_SEC, MAX_MSG_BURST, MAX_RTC_CHARS, MAX_RTC_PER_SEC } from '../shared/rules.ts'
 import { GIFT_ID_RE, sha256Hex } from '../shared/ids.ts'
 import { cleanRtcSignal } from '../shared/rtc.ts'
 import { BOT_CLIENT_ID, Room, type Outgoing } from './room.ts'
@@ -34,6 +34,9 @@ interface Client {
   clientId: string | null
   frameTimes: number[]
   rtcTimes: number[]
+  /** Messages in words this socket may still send (a token bucket), and when that was last topped up. */
+  words: number
+  wordsAt: number
 }
 
 interface Entry {
@@ -76,7 +79,7 @@ export class Rooms {
   attach(giftId: string | null, socket: SocketLike): Promise<void> {
     this.sockets.add(socket)
     return new Promise<void>((resolve) => {
-      const client: Client = { socket, clientId: null, frameTimes: [], rtcTimes: [] }
+      const client: Client = { socket, clientId: null, frameTimes: [], rtcTimes: [], words: MAX_MSG_BURST, wordsAt: this.deps.now() }
       let entry: Entry | null = null
       let closed = false
       let queue: Promise<void> = Promise.resolve()
@@ -148,6 +151,9 @@ export class Rooms {
       }
 
       socket.addEventListener('message', (e) => {
+        // A socket that talks faster than any person's hands is not listened to: the message is dropped here,
+        // before it is queued, parsed or answered, so a flood changes nothing and costs nothing to speak of.
+        if (typeof e.data === 'string' && !this.mayTalk(client)) return
         queue = queue.then(() => process(e.data)).catch(() => {
           if (client.clientId === null && !closed) {
             try { socket.close(1011, 'Server error') } catch { /* already closed */ }
@@ -269,6 +275,16 @@ export class Rooms {
         try { c.socket.send(data) } catch { /* socket gone */ }
       }
     }
+  }
+
+  /** Takes one message off what this socket may still say. False if it has said too much too fast. */
+  private mayTalk(client: Client): boolean {
+    const now = this.deps.now()
+    client.words = Math.min(MAX_MSG_BURST, client.words + (Math.max(0, now - client.wordsAt) * MAX_MSGS_PER_SEC) / 1000)
+    client.wordsAt = now
+    if (client.words < 1) return false
+    client.words -= 1
+    return true
   }
 
   private relayFrame(entry: Entry, client: Client, bytes: Uint8Array): void {

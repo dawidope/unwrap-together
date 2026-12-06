@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { sfx } from '../../audio/sfx'
 import { debugHold } from '../../camera/debug'
 import type { Role } from '../../../shared/protocol'
 import { sendFlipbook } from '../../camera/flipbook'
@@ -6,6 +7,8 @@ import { alreadyAllowed, callProfile, openCameraAndMic, playingVideo, type Media
 import { CallLink, type CallView } from '../../camera/rtc'
 import { takeSignals } from '../../camera/signals'
 import { FALLBACK_FPS, shouldStopMedia, type SeatRole } from '../../camera/rtcLogic'
+import { voiceRelayPlan } from '../../camera/voice'
+import { startVoiceRelay, type RelayStatus, type VoiceRelay } from '../../camera/voiceRelay'
 import { roomEvents } from '../../net/events'
 import { getQualityTier } from '../../scene/quality'
 import { useLive } from './liveStore'
@@ -54,9 +57,9 @@ export interface Call {
 /**
  * The live call between the two seat holders: camera and mic on this device (off until asked), the
  * picture and voice straight between the two devices (WebRTC, signalled through the room), and, when
- * the two devices cannot reach each other, a flipbook of the camera through the room instead (no voice).
- * Nothing of it is stored. The faces and the call's state go to the live store, so only the presence
- * line renders when they change.
+ * the two devices cannot reach each other, a flipbook of the camera and the voice (16 kHz) through the
+ * room instead. Nothing of it is stored. The faces and the call's state go to the live store, so only
+ * the presence line renders when they change.
  */
 /** The partner's voice plays from a detached player; with `?debug` the panel may look at it. */
 function voicePlayer(): HTMLAudioElement {
@@ -101,19 +104,35 @@ export function useCall(o: {
   const current = useRef<MediaStream | null>(null)
 
   // --- the partner's voice ---
+  // It comes one of two ways, never both at once: the call's own track (device to device), played in a
+  // detached player; or, while the call is on the flipbook, chunks through the room (the relay), played
+  // in the page's audio context. Either may be held back by the browser until a tap ("deaf").
+  const ears = useRef({ track: false, trackDeaf: false, relay: false, relayDeaf: false })
+  const hear = useCallback((p: Partial<typeof ears.current>) => {
+    const e = Object.assign(ears.current, p)
+    const voice = e.track || e.relay
+    const deaf = (e.track && e.trackDeaf) || (e.relay && e.relayDeaf)
+    const s = useLive.getState()
+    if (s.voice !== voice || s.deaf !== deaf) useLive.setState({ voice, deaf })
+  }, [])
+  const relay = useRef<VoiceRelay | null>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
   const playVoice = useCallback(() => {
+    relay.current?.resume()
     const a = audio.current
     if (!a || !a.srcObject) return
     a.play().then(
-      () => useLive.setState({ deaf: false }),
+      () => hear({ trackDeaf: false }),
       (e: unknown) => {
-        if (e instanceof DOMException && e.name === 'NotAllowedError') useLive.setState({ deaf: true })
+        if (e instanceof DOMException && e.name === 'NotAllowedError') hear({ trackDeaf: true })
       },
     )
-  }, [])
+  }, [hear])
   const unlockAudio = useCallback(() => {
     // On a phone a media element may only start with sound from a tap; one started there stays allowed.
+    // The same tap opens the audio context the voice through the room plays in (the page's own gesture
+    // listeners open it as well, for the sound effects).
+    relay.current?.resume()
     audio.current ??= voicePlayer()
     const a = audio.current
     if (a.srcObject) playVoice()
@@ -124,16 +143,17 @@ export function useCall(o: {
     (v: CallView) => {
       const s = useLive.getState()
       const remote = v.video ? (s.remote?.getVideoTracks()[0] === v.video ? s.remote : new MediaStream([v.video])) : undefined
-      useLive.setState({ link: v.link, remote, voice: !!v.audio, unanswered: v.unanswered })
+      useLive.setState({ link: v.link, remote, unanswered: v.unanswered })
+      hear({ track: !!v.audio })
       audio.current ??= voicePlayer()
       const a = audio.current
       const playing = (a.srcObject as MediaStream | null)?.getAudioTracks()[0] ?? null
       if (playing === v.audio) return
       a.srcObject = v.audio ? new MediaStream([v.audio]) : null
       if (v.audio) playVoice()
-      else useLive.setState({ deaf: false })
+      else hear({ trackDeaf: false })
     },
-    [playVoice],
+    [playVoice, hear],
   )
 
   // While the voice is held back, any tap on the page lets it through.
@@ -303,7 +323,55 @@ export function useCall(o: {
     return () => f.stop()
   }, [fallback, video, o.here, line])
 
-  // ...and the partner's, the other way.
+  // The voice goes through the room too, both ways, while the flipbook runs: only between the two seat
+  // holders, only with a person on the other seat; this side's mic only while it is on (muted: nothing).
+  // It stops once the call goes device to device, ends, or the page leaves.
+  const linkNow = useLive((s) => s.link)
+  const mic = stream?.getAudioTracks()[0] ?? null
+  const plan = voiceRelayPlan({ link: linkNow, seat, live: o.live, here: o.here, mic: mic && { live: mic.readyState === 'live', enabled: micOn } })
+  const relayStatus = useRef<RelayStatus | null>(null)
+  const hasMicNow = useRef(false)
+  // The relayed voice counts as there once it runs and there is a voice to carry: this side's mic
+  // (muted or not), or the other side's chunks coming in. A shut context waits for a tap, like the player.
+  const showRelay = useCallback(() => {
+    const s = relayStatus.current
+    hear(s ? { relay: s.up && (hasMicNow.current || s.heard), relayDeaf: !s.running } : { relay: false, relayDeaf: false })
+  }, [hear])
+  useEffect(() => {
+    hasMicNow.current = !!mic
+    showRelay()
+  }, [mic, showRelay])
+  const partner = o.partner === 'giver' || o.partner === 'recipient' ? o.partner : null
+  useEffect(() => {
+    if (!plan.play || !partner) return
+    let mine = true
+    const r = startVoiceRelay({
+      context: sfx.context(),
+      line,
+      partner,
+      onStatus: (s) => {
+        if (!mine) return
+        relayStatus.current = s
+        showRelay()
+      },
+    })
+    relay.current = r
+    const h = debugHold()
+    if (h) h.relay = r
+    return () => {
+      mine = false
+      r.stop()
+      if (h?.relay === r) h.relay = null
+      relay.current = null
+      relayStatus.current = null
+      showRelay()
+    }
+  }, [plan.play, partner, line, showRelay])
+  useEffect(() => {
+    relay.current?.setMic(plan.send ? stream : null)
+  }, [plan.play, plan.send, stream])
+
+  // ...and the partner's picture, the other way.
   useEffect(() => {
     if (!o.partner || !o.live) return
     let timer: ReturnType<typeof setTimeout> | undefined

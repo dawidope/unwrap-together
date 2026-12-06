@@ -48,7 +48,8 @@ export function Presence(p: {
   if (deaf && voice && call) {
     // Also with no picture at all: a partner on mic only is still someone to hear.
     note = <button type="button" className="ut-hear" onClick={call.unlockAudio}>Tap to hear {partner.name}</button>
-  } else if (link === 'fallback' && person) {
+  } else if (link === 'fallback' && person && !voice) {
+    // The voice through the room could not run (no mic either side, no audio worklet here).
     note = 'Voice unavailable on this network'
   } else if (link === 'connecting' && person && local) {
     // Not a word back for a while (their page has no call, say): say so calmly, once, and stop counting.

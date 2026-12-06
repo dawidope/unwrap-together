@@ -88,6 +88,14 @@ export const sfx = {
     resume()
     notify()
   },
+  /**
+   * The page's one audio context (made if need be; it may still be shut until a gesture), or null without
+   * Web Audio. The call's voice through the room plays in it too, straight to the output: the sound
+   * switch, which is for the effects, does not silence it. Opened by `unlock`, like the effects.
+   */
+  context(): AudioContext | null {
+    return ensure() ? ac : null
+  },
   /** The context is open and sound can be heard. False where there is no Web Audio at all. */
   running(): boolean {
     return ac?.state === 'running'

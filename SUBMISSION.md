@@ -15,14 +15,14 @@
 
 - WebSocket rooms hold both people's live state, one room per gift.
 - The server decides the seats and the ribbon release, counts every piñata hit and its damage, and picks the shared burst seed, so both screens see the same explosion.
-- It sets up a live video and voice call between the two people: the call itself goes peer to peer (WebRTC), and the server only relays the call setup (signalling), and only between the two seats. When a direct connection isn't possible, it relays a ~10 fps camera flipbook instead (no voice). Video and voice are never stored.
+- It sets up a live video and voice call between the two people: the call itself goes peer to peer (WebRTC), and the server only relays the call setup (signalling), and only between the two seats. When the two devices can't connect directly, both the picture (a ~10 fps camera flipbook) and the voice (16 kHz) go through Netlify Server instead, between the two seats only. Video and voice are never stored.
 
 Supporting detail:
 
 - Room snapshots go to Netlify Blobs as the opening moves and before shutdown, so an opening survives a server restart or scale-to-zero and resumes in the same phase.
 - In the demo, a server-side elf bot holds the giver's end, so a judge can play alone. A phone that opens the QR link takes the seat over from the elf.
 - The server pings every 25 s, and a dead seat is freed so the room pauses (or the elf returns). The client reconnects with backoff, and on a restart notice it reconnects at once.
-- Rate limits per IP and hour: 20 gifts and, counted apart, 120 demo gifts. Call signalling and flipbook frames are size-capped and rate-limited per client.
+- Rate limits per IP and hour: 20 gifts and, counted apart, 120 demo gifts. Call signalling, flipbook frames and voice chunks are size-capped and rate-limited per client.
 - Privacy: as in any video call, a direct call shows each side's network address to the other.
 
 ## What it is

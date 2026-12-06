@@ -62,9 +62,8 @@ describe('the level of the string', () => {
     expect(bulbGain(0.5, 0.5)).toBeLessThan(1)
   })
 
-  it('drives the bulbs harder on lit paper and plainly with the lights down', () => {
-    expect(bokehDrive('day', 0)).toBeGreaterThan(bokehDrive('evening', 0))
-    expect(bokehDrive('day', 1)).toBe(1)
-    expect(bokehDrive('evening', 1)).toBe(1)
+  it('drives the bulbs a little harder on lit paper and plainly with the lights down', () => {
+    expect(bokehDrive(0)).toBeGreaterThan(1)
+    expect(bokehDrive(1)).toBe(1)
   })
 })

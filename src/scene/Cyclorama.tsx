@@ -54,8 +54,14 @@ export function edgeColor(set: SetId, dim: number): string {
  * level, and publishes the border colour as the CSS custom property
  * `--stage-edge`.
  */
-export function Cyclorama(p: { set: SetId; dim: RefObject<number>; develop: DevelopEffect }) {
-  const last = useRef({ set: '', dim: -1, width: 0, height: 0, develop: null as DevelopEffect | null })
+export function Cyclorama(p: {
+  set: SetId
+  dim: RefObject<number>
+  develop: DevelopEffect
+  /** How far the pool of light is moved from its usual place, as shares of the canvas: it follows the subject. */
+  shift: RefObject<[number, number]>
+}) {
+  const last = useRef({ set: '', dim: -1, width: 0, height: 0, sx: 0, sy: 0, develop: null as DevelopEffect | null })
 
   useFrame(({ size }) => {
     const t = p.dim.current
@@ -65,11 +71,19 @@ export function Cyclorama(p: { set: SetId; dim: RefObject<number>; develop: Deve
       was.dim === t &&
       was.width === size.width &&
       was.height === size.height &&
+      was.sx === p.shift.current[0] &&
+      was.sy === p.shift.current[1] &&
       was.develop === p.develop
     ) {
       return
     }
-    last.current = { set: p.set, dim: t, width: size.width, height: size.height, develop: p.develop }
+    was.set = p.set
+    was.dim = t
+    was.width = size.width
+    was.height = size.height
+    was.sx = p.shift.current[0]
+    was.sy = p.shift.current[1]
+    was.develop = p.develop
 
     const a = sceneTheme[p.set].lit
     const b = sceneTheme[p.set].dimmed
@@ -88,7 +102,7 @@ export function Cyclorama(p: { set: SetId; dim: RefObject<number>; develop: Deve
       mid: undevelop(lerpRgb(from.mid, to.mid, t), saturation),
       paper: undevelop(edge, saturation),
       midAt: lerp(a.midAt, b.midAt, t),
-      centre: [lerp(a.centre[0], b.centre[0], t), lerp(a.centre[1], b.centre[1], t)],
+      centre: [lerp(a.centre[0], b.centre[0], t) + was.sx, lerp(a.centre[1], b.centre[1], t) + was.sy],
       radius: [rx / size.width, ry / size.height],
     })
 

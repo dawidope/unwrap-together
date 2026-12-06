@@ -35,18 +35,18 @@ export interface SetTheme {
 
 const day: SetTheme = {
   lit: {
-    core: '#F6F2EA',
-    mid: '#EAE4D8',
-    midAt: 0.42,
-    edge: '#DDD6C8',
-    centre: [0.36, 0.32],
-    radius: [1.2, 0.62],
+    core: '#47836A',
+    mid: '#336752',
+    midAt: 0.45,
+    edge: '#1F4A3A',
+    centre: [0.42, 0.4],
+    radius: [1.1, 0.6],
   },
   dimmed: {
-    core: '#93897A',
-    mid: '#62594D',
-    midAt: 0.4,
-    edge: '#1B1916',
+    core: '#2F6350',
+    mid: '#204637',
+    midAt: 0.42,
+    edge: '#12291F',
     centre: [0.44, 0.5],
     radius: [0.86, 0.46],
   },
@@ -58,18 +58,18 @@ const day: SetTheme = {
 
 const evening: SetTheme = {
   lit: {
-    core: '#63503F',
-    mid: '#3F3329',
-    midAt: 0.4,
-    edge: '#1A1714',
+    core: '#3F7862',
+    mid: '#2E6050',
+    midAt: 0.42,
+    edge: '#1F4A3A',
     centre: [0.44, 0.38],
     radius: [0.84, 0.46],
   },
   dimmed: {
-    core: '#45382D',
-    mid: '#2A221D',
-    midAt: 0.4,
-    edge: '#141210',
+    core: '#2A5A48',
+    mid: '#1C4033',
+    midAt: 0.42,
+    edge: '#12291F',
     centre: [0.44, 0.44],
     radius: [0.8, 0.42],
   },
@@ -79,7 +79,12 @@ const evening: SetTheme = {
   shadow: { opacity: 0.85, opacityDimmed: 0.8 },
 }
 
-/** Every colour and light of the 3D set (spec §7.6, direction A "The Set"). */
+/**
+ * Every colour and light of the 3D set (spec §12, "The Tag"): the gift lies on a sheet of spruce
+ * wrapping paper, the same sheet the page is. Both sets are that sheet, `#1F4A3A` at the border
+ * and `#12291F` with the lights down; the evening set, the piñata's, has a smaller, lower pool of
+ * light and less fill, so the star hangs in a spot.
+ */
 export const sceneTheme = {
   day,
   evening,
@@ -91,6 +96,12 @@ export const sceneTheme = {
   fillLightColor: '#F1ECE4',
   /** Light from under the lid and from inside the piñata, 2700 K. */
   lidLight: '#FFD9A0',
+  /**
+   * What the spruce paper gives back of a light that falls on it. The backdrop is drawn behind the
+   * scene, not lit by it, so a pool of light laid on the floor is tinted by this: on green paper
+   * warm light shows as a lighter, yellower green, not as a patch of cream.
+   */
+  paperBounce: '#4E9474',
   /** The cardboard box under the wrapping: kraft, or bone where the paper itself is kraft. */
   cardboard: { kraft: '#B48D5E', bone: '#E6DFD1' },
   /** Key, fill and softboxes all fall to this share while the gift is being opened. */

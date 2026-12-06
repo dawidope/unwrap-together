@@ -10,6 +10,7 @@ import {
   useState,
   type JSX,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import {
   AdditiveBlending,
@@ -86,6 +87,8 @@ export function Stage(p: {
   /** Seconds a change of `cameraTarget` takes. 0 (the default) cuts to it. */
   cameraEase?: number
   festive?: boolean | 'hero'
+  /** Where on the canvas the subject sits and how large; the default centres it (see `Framing`). */
+  framing?: (width: number, height: number) => Framing
 }): JSX.Element {
   const tier = useMemo(getQualityTier, [])
   const quality = tierSettings[tier]
@@ -107,6 +110,10 @@ export function Stage(p: {
   // one back when the stage goes away. From then on the backdrop keeps it in step.
   // Counts the times the GPU gave the context back after losing it (Android does, in the background).
   const [restored, setRestored] = useState(0)
+
+  // How far the subject stands from where the default framing would put it, as shares of the
+  // canvas: the pool of light on the backdrop moves with it.
+  const shift = useRef<[number, number]>([0, 0])
 
   const first = useRef({ set: p.set, dim: p.dim })
   useLayoutEffect(() => {
@@ -137,8 +144,8 @@ export function Stage(p: {
       }}
       style={{ position: 'absolute', inset: 0, background: `var(${EDGE_VAR})` }}
     >
-      <CameraRig target={target} dolly={p.dolly ?? 1} ease={p.cameraEase ?? 0} />
-      <Studio set={p.set} dim={p.dim} tier={tier} develop={develop} restored={restored} />
+      <CameraRig target={target} dolly={p.dolly ?? 1} ease={p.cameraEase ?? 0} framing={p.framing ?? centred} shift={shift} />
+      <Studio set={p.set} dim={p.dim} tier={tier} develop={develop} restored={restored} shift={shift} />
       {festive && (
         <Festive
           hero={festive === 'hero'}
@@ -186,7 +193,7 @@ function lightAddsNoCover(gl: WebGLRenderer) {
   }
 }
 
-function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect; restored: number }) {
+function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect; restored: number; shift: RefObject<[number, number]> }) {
   const scene = useThree((s) => s.scene)
   const key = useRef<DirectionalLight>(null)
   const fill = useRef<DirectionalLight>(null)
@@ -207,7 +214,7 @@ function Studio(p: { set: SetId; dim: number; tier: Tier; develop: DevelopEffect
 
   return (
     <>
-      <Cyclorama set={p.set} dim={eased} develop={p.develop} />
+      <Cyclorama set={p.set} dim={eased} develop={p.develop} shift={p.shift} />
       {/* A new key after a context restore: a fresh cube map, baked again. */}
       <Softboxes key={p.restored} />
       <directionalLight ref={key} position={KEY_POSITION} color={sceneTheme.keyLightColor} />
@@ -260,12 +267,49 @@ const Softboxes = memo(function Softboxes() {
   )
 })
 
+/** Where the subject sits on the canvas, and how large. */
+export interface Framing {
+  /** The middle of the subject, as shares of the canvas width and height from the top left. */
+  x: number
+  y: number
+  /** The most of the canvas height, and of its width, the subject may take. */
+  tall: number
+  wide: number
+}
+
+/**
+ * The framing every gift page has: the subject in the middle 60% of the height; on a phone, in
+ * the middle of the band between the header (top 150 px) and the caption strip (bottom 230 px).
+ */
+export function centred(width: number, height: number): Framing {
+  const { top, bottom } = sceneTheme.reserved
+  if (height <= width) return { x: 0.5, y: 0.5, tall: 0.6, wide: 0.9 }
+  return {
+    x: 0.5,
+    y: 0.5 - (bottom - top) / 2 / height,
+    tall: MathUtils.clamp((height - top - bottom) / height, 0.35, 0.6),
+    wide: 0.9,
+  }
+}
+
 /**
  * Frames the subject: it stays inside the middle 60% of the height, and on a
  * phone it is centred in the band between the header (top 150 px) and the
  * caption strip (bottom 230 px). `dolly` scales the distance from there.
  */
-function CameraRig({ target, dolly, ease }: { target: Vec3; dolly: number; ease: number }) {
+function CameraRig({
+  target,
+  dolly,
+  ease,
+  framing: frame,
+  shift,
+}: {
+  target: Vec3
+  dolly: number
+  ease: number
+  framing: (width: number, height: number) => Framing
+  shift: RefObject<[number, number]>
+}) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const size = useThree((s) => s.size)
   const eased = useEased(dolly, sceneTheme.dollySeconds)
@@ -277,26 +321,28 @@ function CameraRig({ target, dolly, ease }: { target: Vec3; dolly: number; ease:
 
   useLayoutEffect(() => {
     const { width, height } = size
-    const { top, bottom } = sceneTheme.reserved
-    const phone = height > width
-    const band = phone ? MathUtils.clamp((height - top - bottom) / height, 0.35, 0.6) : 0.6
+    const want = frame(width, height)
+    const usual = centred(width, height)
 
     // Distance at which a sphere of `subjectRadius` fits the band and the width.
     const half = Math.tan(MathUtils.degToRad(FOV) / 2)
     const fit = (share: number) => sceneTheme.subjectRadius / Math.sin(Math.atan(half * share))
     framing.current = {
-      distance: Math.max(fit(band), fit((width / height) * 0.9)),
+      distance: Math.max(fit(want.tall), fit((width / height) * want.wide)),
       placed: Number.NaN,
     }
 
     camera.layers.enable(NO_SHADOW_LAYER)
 
-    // Lift the picture so the subject sits in the middle of the free band.
-    const lift = phone ? (bottom - top) / 2 : 0
-    if (lift) camera.setViewOffset(width, height, 0, lift, width, height)
+    // Slide the picture so the subject sits where it is wanted.
+    const dx = (0.5 - want.x) * width
+    const dy = (0.5 - want.y) * height
+    if (dx || dy) camera.setViewOffset(width, height, dx, dy, width, height)
     else camera.clearViewOffset()
     camera.updateProjectionMatrix()
-  }, [camera, size])
+    shift.current[0] = want.x - usual.x
+    shift.current[1] = want.y - usual.y
+  }, [camera, size, frame, shift])
 
   useFrame((_, delta) => {
     const f = framing.current

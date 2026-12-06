@@ -41,7 +41,9 @@ export const LOOK_LIST: readonly Look[] = [
   },
   {
     id: 'fir-brass', label: 'Fir & brass',
-    paper: '#2C4A3A', paperFinish: 'laid', ribbon: '#BD9A55', ribbonFinish: 'lame',
+    // The gift lies on spruce-green paper (`#1F4A3A`, lit up to `#47836A`): this fir is the darker,
+    // bluer green of the two, so the box stands out from the sheet as a shape and not only by its ribbon.
+    paper: '#1B3A31', paperFinish: 'laid', ribbon: '#BD9A55', ribbonFinish: 'lame',
     accent: '#EFEAE0', core: '#2F5B45', trim: '#BD9A55',
   },
   {

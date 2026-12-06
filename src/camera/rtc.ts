@@ -1,6 +1,6 @@
 import type { RtcCandidate, RtcSignal } from '../../shared/protocol'
 import {
-  CONNECT_TIMEOUT_MS, DISCONNECT_GRACE_MS, IDLE_RETRY_POLITE_MS, PARTNER_GRACE_MS, POLITE_DELAY_MS, RETRY_AFTER_MS, iceConfig, isPolite, isStale, liveRemote,
+  CONNECT_TIMEOUT_MS, DISCONNECT_GRACE_MS, IDLE_RETRY_POLITE_MS, PARTNER_GRACE_MS, POLITE_DELAY_MS, RETRY_AFTER_MS, UNANSWERED_MS, iceConfig, isPolite, isStale, liveRemote,
   nextLink, peerState, pickTransceiver, sdpSession, type Link, type LinkEvent, type MediaKind, type SeatRole,
 } from './rtcLogic'
 
@@ -207,6 +207,8 @@ export interface CallView {
   /** The other side's picture and voice, while they send them and media arrives. */
   video: MediaStreamTrack | null
   audio: MediaStreamTrack | null
+  /** Asking for a while (UNANSWERED_MS) and not a single answer from the other side. */
+  unanswered: boolean
 }
 
 /**
@@ -239,7 +241,11 @@ export class CallLink {
    */
   private heardAt = -Infinity
   private attemptAt = 0
-  private last: CallView = { link: 'idle', video: null, audio: null }
+  private last: CallView = { link: 'idle', video: null, audio: null, unanswered: false }
+  /** Since when this side has been asking without a word back; null while it is not, or once heard. */
+  private silentSince: number | null = null
+  private silentTimer: ReturnType<typeof setTimeout> | undefined
+  private unanswered = false
   /** The other side's candidates since its last offer: a connection made fresh to answer that offer gets them too. */
   private sinceOffer: RtcSignal[] = []
 
@@ -290,6 +296,7 @@ export class CallLink {
     // An offer means they are here, even if the room's word on it has not reached the page yet.
     if (sig.kind === 'offer' && !this.peer) this.open(true)
     this.heardAt = Date.now() // after any connection it opened: it counts within that attempt
+    this.hushClock()
     const peer = this.peer
     if (!peer) return
     void peer.receive(sig).then((r) => {
@@ -319,6 +326,7 @@ export class CallLink {
     this.drop()
     this.ended = true
     clearTimeout(this.retryTimer)
+    clearTimeout(this.silentTimer)
   }
 
   // --- internals ---
@@ -369,6 +377,7 @@ export class CallLink {
       clearTimeout(this.retryTimer)
       this.retryTimer = undefined
       this.retries = 0
+      this.hushClock()
       this.move('closed')
     }
     this.emit()
@@ -378,6 +387,16 @@ export class CallLink {
   private armConnect(): void {
     if (this.connectTimer) return
     this.attemptAt = Date.now()
+    // The silence clock runs from the first attempt the other side has not answered, across retries.
+    if (this.silentSince === null && this.heardAt < this.attemptAt) {
+      this.silentSince = this.attemptAt
+      this.silentTimer = setTimeout(() => {
+        this.silentTimer = undefined
+        if (this.ended || this.link === 'p2p' || this.silentSince === null || this.heardAt >= this.silentSince) return
+        this.unanswered = true
+        this.emit()
+      }, UNANSWERED_MS)
+    }
     this.connectTimer = setTimeout(() => {
       this.connectTimer = undefined
       if (this.link === 'p2p') return
@@ -432,6 +451,17 @@ export class CallLink {
     this.emit()
   }
 
+  /** They said something: the silence clock stops (it starts again with the next unanswered attempt). */
+  private hushClock(): void {
+    clearTimeout(this.silentTimer)
+    this.silentTimer = undefined
+    this.silentSince = null
+    if (this.unanswered) {
+      this.unanswered = false
+      this.emit()
+    }
+  }
+
   private move(e: LinkEvent): void {
     this.link = nextLink(this.link, e)
   }
@@ -444,8 +474,9 @@ export class CallLink {
       link: this.link,
       video: up ? this.peer!.remote('video') : null,
       audio: up ? this.peer!.remote('audio') : null,
+      unanswered: this.unanswered && this.link !== 'p2p',
     }
-    if (v.link === this.last.link && v.video === this.last.video && v.audio === this.last.audio) return
+    if (v.link === this.last.link && v.video === this.last.video && v.audio === this.last.audio && v.unanswered === this.last.unanswered) return
     this.last = v
     this.onView(v)
   }

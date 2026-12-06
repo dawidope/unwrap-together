@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   QUALITY_MAX, QUALITY_MIN, iceConfig, isPolite, isStale, liveRemote, nextLink, nextQuality, peerState,
-  pickTransceiver, sdpSession, type Link, type TransceiverLike,
+  pickTransceiver, sdpSession, shouldStopMedia, type Link, type TransceiverLike,
 } from './rtcLogic'
 
 const OFFER = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n'
@@ -106,5 +106,21 @@ describe('flipbook quality', () => {
     expect(nextQuality(0.6, 10_000, { target: 10_000 })).toBe(0.6)
     expect(nextQuality(QUALITY_MIN, 50_000)).toBe(QUALITY_MIN)
     expect(nextQuality(QUALITY_MAX, 10)).toBe(QUALITY_MAX)
+  })
+})
+
+describe('camera and mic on a change of seat', () => {
+  it('stop only when the room, connected, says the seat is gone', () => {
+    // A fresh welcome as a spectator, while connected: the seat went to another device.
+    expect(shouldStopMedia('giver', 'spectator', true)).toBe(true)
+    expect(shouldStopMedia('recipient', 'spectator', true)).toBe(true)
+    // Whatever the page holds while the line is down or reconnecting proves nothing.
+    expect(shouldStopMedia('giver', 'spectator', false)).toBe(false)
+    expect(shouldStopMedia('recipient', 'spectator', false)).toBe(false)
+    // Still a seat (the same one after a reconnect, or the other one): the switch is still there.
+    expect(shouldStopMedia('giver', 'giver', true)).toBe(false)
+    expect(shouldStopMedia('recipient', 'giver', true)).toBe(false)
+    // Never had a seat: nothing of this device was on.
+    expect(shouldStopMedia(null, 'spectator', true)).toBe(false)
   })
 })

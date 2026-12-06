@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import { FaceWindow, MicButton } from '../../ui/FaceWindow'
+import { possessive } from '../../ui/HudPinata'
 import { PresenceLine, selfName } from '../../ui/PresenceLine'
 import { LiveElf } from './LiveElf'
 import { useLive } from './liveStore'
@@ -27,6 +28,7 @@ export function Presence(p: {
   const link = useLive((s) => s.link)
   const voice = useLive((s) => s.voice)
   const deaf = useLive((s) => s.deaf)
+  const unanswered = useLive((s) => s.unanswered)
   const [big, setBig] = useState<'you' | 'them' | null>(null)
   const { you, partner, call, still } = p
   useEffect(() => {
@@ -49,7 +51,8 @@ export function Presence(p: {
   } else if (link === 'fallback' && person) {
     note = 'Voice unavailable on this network'
   } else if (link === 'connecting' && person && local) {
-    note = `Calling ${partner.name}…`
+    // Not a word back for a while (their page has no call, say): say so calmly, once, and stop counting.
+    note = unanswered ? `Couldn’t reach ${possessive(partner.name)} camera` : `Calling ${partner.name}…`
   }
 
   // No camera on either end: the line as it always was, two initials (and the call's word, if any).

@@ -4,7 +4,7 @@ import { sendFlipbook } from '../../camera/flipbook'
 import { alreadyAllowed, openCameraAndMic, playingVideo, type MediaFailure } from '../../camera/media'
 import { CallLink, type CallView } from '../../camera/rtc'
 import { takeSignals } from '../../camera/signals'
-import { FALLBACK_FPS } from '../../camera/rtcLogic'
+import { FALLBACK_FPS, shouldStopMedia, type SeatRole } from '../../camera/rtcLogic'
 import { roomEvents } from '../../net/events'
 import { useLive } from './liveStore'
 import type { RoomLine } from './useGiftRoom'
@@ -67,7 +67,11 @@ export function useCall(o: {
   online: boolean
 }): Call {
   const { line } = o
-  const seat = o.you === 'giver' || o.you === 'recipient' ? o.you : null
+  const seatNow = o.you === 'giver' || o.you === 'recipient' ? o.you : null
+  // The seat the call works with. It follows the room only while connected, so whatever the page
+  // holds during a reconnect is never taken for losing the seat (see the effect further down).
+  const [seat, setSeat] = useState<SeatRole | null>(seatNow)
+  const held = useRef<SeatRole | null>(seatNow)
   const [on, setOn] = useState(false)
   const [failure, setFailure] = useState<MediaFailure | null>(null)
   const [stream, setStream] = useState<MediaStream | null>(null)
@@ -104,7 +108,7 @@ export function useCall(o: {
     (v: CallView) => {
       const s = useLive.getState()
       const remote = v.video ? (s.remote?.getVideoTracks()[0] === v.video ? s.remote : new MediaStream([v.video])) : undefined
-      useLive.setState({ link: v.link, remote, voice: !!v.audio })
+      useLive.setState({ link: v.link, remote, voice: !!v.audio, unanswered: v.unanswered })
       audio.current ??= Object.assign(new Audio(), { autoplay: true })
       const a = audio.current
       const playing = (a.srcObject as MediaStream | null)?.getAudioTracks()[0] ?? null
@@ -218,15 +222,30 @@ export function useCall(o: {
     [],
   )
 
-  // The seat went to someone else (this link opened on another device): a spectator has no switch,
-  // so nothing of this device may keep capturing.
+  // The room, connected and having just welcomed this side, says which seat it holds. If it holds none
+  // any more (the link was opened on another device), a spectator has no switch, so nothing of this
+  // device may keep capturing, and the call is not brought back by a reload either. A reconnect in
+  // between changes nothing: the seat and the remembered choice stay as they were.
   useEffect(() => {
-    if (seat || (!current.current && !touched.current)) return
+    if (!o.online) return
+    const was = held.current
+    held.current = seatNow
+    setSeat(seatNow)
+    if (!shouldStopMedia(was, o.you, o.online) || (!current.current && !touched.current)) return
     ask.current++
     stopLocal()
     setOn(false)
     remember(false)
-  }, [seat, stopLocal])
+  }, [o.online, o.you, seatNow, stopLocal])
+
+  // No call without a live opening. `live` is decided once per visit today, so this never fires; it is
+  // here so that the camera can never outlive the switch if that changes.
+  useEffect(() => {
+    if (o.live || !current.current) return
+    ask.current++
+    stopLocal()
+    setOn(false)
+  }, [o.live, stopLocal])
 
   // --- the call ---
   // Only on a live opening: a revisit, or a page that came after the reveal, has no switch, so it
@@ -241,7 +260,7 @@ export function useCall(o: {
       off()
       l.close()
       if (link.current === l) link.current = null
-      show({ link: 'idle', video: null, audio: null })
+      show({ link: 'idle', video: null, audio: null, unanswered: false })
     }
   }, [seat, o.live, line, show])
 

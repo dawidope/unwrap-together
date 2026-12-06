@@ -29,6 +29,18 @@ export const RETRY_AFTER_MS = [15_000, 45_000] as const
  */
 export const IDLE_RETRY_POLITE_MS = 3000
 
+/** A partner silent this long (not a single answer) gets a calm word instead of an endless "Calling…". */
+export const UNANSWERED_MS = 20_000
+
+/**
+ * Whether this device's camera and mic must go: it held a seat, and the room, connected and having just
+ * welcomed it, says it holds none now (the link was opened on another device). Whatever the page holds
+ * while the line is down or reconnecting proves nothing, and still holding a seat keeps the switch.
+ */
+export function shouldStopMedia(held: SeatRole | null, now: SeatRole | 'spectator', connected: boolean): boolean {
+  return connected && held !== null && now === 'spectator'
+}
+
 /**
  * "Perfect negotiation": when both sides offer at once, the polite one rolls its offer back and takes
  * the other's. The recipient is polite, the giver is not, on every device, so the two never both give way.

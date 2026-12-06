@@ -21,6 +21,8 @@ export interface LiveState {
   voice: boolean
   /** ...but the browser will not play it until this screen is tapped. */
   deaf: boolean
+  /** The call has been asking for a while and the partner's side never answered. */
+  unanswered: boolean
   /** Grip on each end of the ribbon, 0..1. */
   pull: { giver: number; recipient: number }
   /** Tiles off the box. */
@@ -32,7 +34,7 @@ export interface LiveState {
 export type Act = keyof LiveState['acted']
 
 const START: LiveState = {
-  local: undefined, remote: undefined, theirs: undefined, link: 'idle', voice: false, deaf: false,
+  local: undefined, remote: undefined, theirs: undefined, link: 'idle', voice: false, deaf: false, unanswered: false,
   pull: { giver: 0, recipient: 0 }, peeled: 0,
   acted: { swing: false, pull: false, peel: false },
 }

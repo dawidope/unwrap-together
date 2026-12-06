@@ -319,9 +319,9 @@ p.ut-cam{cursor:default;opacity:.8}
 .ut-face figcaption{display:none}
 /* Tapped: bigger, over the set, until tapped again. */
 .ut-face.ut-big{z-index:2}
-.ut .ut-face.ut-big .ut-face-win{width:min(58vw,240px);height:calc(min(58vw,240px)*4/3);cursor:zoom-out}
-/* Never over the rope's rail: an enlarged partner window keeps left of it. */
-.ut-gift:has(.ut-ropeline) .ut-face-them.ut-big .ut-face-win{right:56px}
+.ut .ut-face.ut-big .ut-face-win{--bh:min(calc(min(58vw,240px)*4/3),calc(100vh - 170px));height:var(--bh);width:calc(var(--bh)*.75);cursor:zoom-out}
+/* Never over the rope's rail (64 px wide, 14 px from the edge): an enlarged partner window keeps 10 px left of it. */
+.ut-gift:has(.ut-ropeline) .ut-face-them.ut-big .ut-face-win{right:64px}
 /* The climax and the reveal need the whole set: windows keep to the band whatever was tapped. */
 .ut.ut-still .ut-face.ut-big .ut-face-win{width:100%;height:100%;cursor:zoom-in}
 .ut.ut-still .ut-face-win{transition:none}
@@ -495,7 +495,8 @@ p.ut-cam{cursor:default;opacity:.8}
   .ut-ropeline.ut-big{right:56px}
 }
 @media (min-width:900px) and (orientation:landscape){
-  /* The wide header is one row (no bar above the faces to rise into). */
+  /* Same condition as the wide gift header above (one row: slate, line, tools), which a phone on its
+     side gets too: there is no bar above the faces to rise into, so they stay where they are. */
   .ut-gift-top.ut-off .ut-line.ut-keep{transform:none}
 }
 /* Wide and tall enough (not a phone on its side): the faces leave the line for the two sides of the set,

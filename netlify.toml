@@ -29,6 +29,6 @@ status = 200
 includedFiles = ["server/assets/**"]
 
 [dev]
-command = "npx vite --port 5173 --strictPort"
+command = "npx vite --port 5173 --strictPort --bypass-lock"
 targetPort = 5173
 autoLaunch = false

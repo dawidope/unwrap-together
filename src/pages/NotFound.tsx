@@ -1,18 +1,18 @@
 import { Link } from 'react-router'
 import { startFresh } from '../lib/startFresh'
+import { Tag } from '../ui/Tag'
 
 /** An unknown address, or a gift link that lost its tail on the way. */
 export default function NotFound() {
   return (
     <main className="ut ut-desk">
       <div className="ut-desk-col ut-lost">
-        <header className="ut-wordmark"><Link to="/" className="ut-lost-home">Unwrap <em>Together</em></Link></header>
-        <div className="ut-grow" />
-        <span className="ut-mono">Nothing on the set</span>
-        <h1 className="ut-h-step">This gift doesn’t exist (or the link is incomplete).</h1>
-        <p className="ut-sub">Ask whoever sent it for the link again. Or wrap one of your own.</p>
-        <div className="ut-grow" />
-        <Link className="ut-btn ut-btn-ink" to="/new" onClick={startFresh}><span>Wrap a gift</span><span className="ut-arrow">→</span></Link>
+        <Tag>
+          <Link to="/" className="ut-wordmark">Unwrap Together</Link>
+          <h1 className="ut-h-step">There is no gift at this address.</h1>
+          <p className="ut-sub">The link may have lost its end on the way. Ask whoever sent it for the link again, or wrap a gift of your own.</p>
+          <Link className="ut-btn ut-btn-red" to="/new" onClick={startFresh}>Wrap a gift</Link>
+        </Tag>
       </div>
     </main>
   )

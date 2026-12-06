@@ -17,7 +17,7 @@ function startDemo(mode: Mode): Promise<CreatedGift> {
   if (!p) {
     let timer: ReturnType<typeof setTimeout>
     const slow = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ApiError(0, 'The network is slow — please try again.')), START_TIMEOUT_MS)
+      timer = setTimeout(() => reject(new ApiError(0, 'The network is slow. Try again.')), START_TIMEOUT_MS)
     })
     p = Promise.race([createDemo(mode), slow]).finally(() => {
       clearTimeout(timer)
@@ -57,8 +57,8 @@ export default function Demo() {
       (e: unknown) => {
         if (cancelled) return
         const text = e instanceof ApiError && e.status === 429
-          ? 'Too many demo gifts from this network — try again in a bit.'
-          : 'Couldn’t start the demo — try again.'
+          ? 'Too many demo gifts from this network. Try again in a few minutes.'
+          : 'The demo could not start. Try again.'
         setFailed({ attempt, text })
       },
     )
@@ -69,10 +69,9 @@ export default function Demo() {
 
   return (
     <main className="ut ut-demo">
-      <header className="ut-wordmark"><Link to="/" style={{ textDecoration: 'none' }}>Unwrap <em>Together</em></Link></header>
+      <Link to="/" className="ut-wordmark">Unwrap Together</Link>
       <div className="ut-demo-mid">
         <ElfPortrait size={96} live={!error} />
-        <span className="ut-demo-no">Demo · {mode === 'box' ? 'the box' : 'the piñata'}</span>
         {error ? (
           <>
             <p className="ut-demo-line" role="alert">{error}</p>
@@ -83,6 +82,7 @@ export default function Demo() {
           <>
             <p className="ut-demo-line" role="status">Wrapping a demo gift…</p>
             <div className="ut-demo-hair" aria-hidden="true" />
+            <p className="ut-demo-no">{mode === 'box' ? 'A box, tied with ribbon.' : 'A piñata star on a rope.'} An elf will take the other end.</p>
           </>
         )}
       </div>

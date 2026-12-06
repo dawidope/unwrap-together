@@ -77,6 +77,7 @@ export const GiftScene = memo(function GiftScene(p: GiftSceneProps): JSX.Element
         onBurstDone={beats.done}
         initialDamage={p.joined.pinata.damage}
         initialHits={p.joined.pinata.hits}
+        hp={p.joined.pinata.hp}
         giftId={gift.id}
       />
     )

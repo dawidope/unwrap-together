@@ -389,7 +389,9 @@ export function createBurstMeshes(counts: BurstCounts, out: Float32Array) {
           grain.needsUpdate = true
           moving.needsUpdate = true
         },
-        show() {},
+        show(on: boolean) {
+          geometry.setDrawRange(0, on ? n : 0)
+        },
         dispose() {
           geometry.dispose()
           material.dispose()
@@ -436,8 +438,8 @@ export function createBurstMeshes(counts: BurstCounts, out: Float32Array) {
         look.needsUpdate = true
         moving.needsUpdate = true
       },
-      show() {
-        geometry.instanceCount = n
+      show(on: boolean) {
+        geometry.instanceCount = on ? n : 0
       },
       dispose() {
         geometry.dispose()
@@ -457,16 +459,25 @@ export function createBurstMeshes(counts: BurstCounts, out: Float32Array) {
     /** The light of the burst, for the paper to glow by. */
     glow,
 
-    /** Dresses the pieces: `particles` is what `burstParticles` returned for these counts. */
-    dress(particles: readonly BurstParticle[]): void {
+    /**
+     * Dresses the pieces: `particles` is what `burstParticles` returned for
+     * these counts. With `shown` false they are sent to the card but not
+     * drawn until `show()` (the shaders were made ready when the scene began).
+     */
+    dress(particles: readonly BurstParticle[], shown = true): void {
       for (const k of kinds) {
         for (let i = 0; i < k.n; i++) {
           const p = particles[k.from + i]
           k.dress(i, p, Math.hypot(p.spin[0], p.spin[1], p.spin[2]) || 1)
         }
         k.sent()
-        k.show()
+        k.show(shown)
       }
+    },
+
+    /** Draws the pieces `dress` left hidden. */
+    show(): void {
+      for (const k of kinds) k.show(true)
     },
 
     /** Dresses one piece: slot `index` of the simulation becomes `p`. */
@@ -475,7 +486,7 @@ export function createBurstMeshes(counts: BurstCounts, out: Float32Array) {
         if (index < k.from || index >= k.from + k.n) continue
         k.dress(index - k.from, p, Math.hypot(p.spin[0], p.spin[1], p.spin[2]) || 1)
         k.sent()
-        k.show()
+        k.show(true)
       }
     },
 

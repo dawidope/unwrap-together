@@ -31,9 +31,8 @@ const STAR_Y = 1.42
 const PIVOT_Y = STAR_Y + ATTACH + ROPE_LENGTH
 /** `onRope` is called at most this often. */
 const ROPE_INTERVAL_MS = 1000 / 30
-/** Largest camera shake on a hit, in CSS px; the blow that breaks the star, and the break itself, kick a little harder. */
+/** Largest camera shake on a hit, in CSS px; the break itself kicks a little harder. */
 const SHAKE_PX = 2
-const SHAKE_LAST_PX = 3.2
 const SHAKE_BREAK_PX = 4
 
 /** From this share of the damage on, one cone has come off and lies on the floor. */
@@ -45,21 +44,16 @@ export const CONE_FALLS_AT = 0.8
  */
 export const BUILD_UP = 0.42
 /**
- * The slow motion of the break: time all but stops as the star comes apart,
- * then creeps, picking up a little before it comes back. The same length as
- * the Stage's `BURST_SLOWMO`.
+ * The slow motion of the break: time drops to a tenth a little faster than
+ * the Stage's `BURST_SLOWMO`, holds there (the letterbox says 0.1×) and
+ * comes back at the same moment.
  */
 const BREAK_SLOWMO: readonly SlowMoKey[] = [
   { at: 0, scale: 1 },
-  { at: 90, scale: 0.07 },
-  { at: 1300, scale: 0.1 },
-  { at: 2520, scale: 0.14 },
+  { at: 90, scale: 0.1 },
+  { at: 2520, scale: 0.1 },
   { at: 3120, scale: 1 },
 ]
-/** While time is slow the picture leans a little and comes closer: degrees of roll and extra scale at the most, and for how long. */
-const LEAN_DEG = 1.1
-const LEAN_ZOOM = 0.018
-const LEAN_SECONDS = 3.4
 
 /** Your own stick is bone, the other person's is brass (spec 7.6). */
 const OWN_TRAIL = '#EFEAE0'
@@ -116,13 +110,19 @@ export type PinataProps = {
   reducedMotion?: boolean
   /**
    * For a screen that joins late: the damage the star has already taken
-   * (0..PINATA_HP) and in how many hits. Read once, when the piñata mounts.
+   * (0..`hp`) and in how many hits. Read once, when the piñata mounts.
    * The star then starts cracked and lit to match. The cracks are made up
    * from `giftId`, the same on every rejoin, but not the ones the others saw.
    */
   initialDamage?: number
   initialHits?: number
   giftId?: string
+  /**
+   * The damage at which the room bursts the star (`room.pinata.hp`). The
+   * cracks, the light and the wear follow the damage as a share of this.
+   * `PINATA_HP` when it is not given.
+   */
+  hp?: number
 }
 
 /**
@@ -163,7 +163,7 @@ export function Pinata(p: PinataProps): JSX.Element {
   const look = LOOKS[p.look]
   // Everything that is built once: geometry, materials, the crack map, the trail.
   const parts = useMemo(
-    () => createPinataParts(getQualityTier(), look, p.giftId ?? '', p.initialDamage ?? 0, p.initialHits ?? 0),
+    () => createPinataParts(getQualityTier(), look, p.giftId ?? '', p.initialDamage ?? 0, p.initialHits ?? 0, p.hp ?? PINATA_HP),
     // The look and the initial damage are read once: a gift keeps its look, and from then on the room's hits are the truth.
     [],
   )
@@ -179,9 +179,9 @@ export function Pinata(p: PinataProps): JSX.Element {
   // What is not motion: light, the after-effects of a hit, and bookkeeping.
   const state = useMemo(
     () => ({
-      /** total / PINATA_HP, and the light inside easing after it. */
-      damage: clamp01((p.initialDamage ?? 0) / PINATA_HP),
-      leak: leakFor(clamp01((p.initialDamage ?? 0) / PINATA_HP)),
+      /** total / hp, and the light inside easing after it. */
+      damage: clamp01((p.initialDamage ?? 0) / (p.hp ?? PINATA_HP)),
+      leak: leakFor(clamp01((p.initialDamage ?? 0) / (p.hp ?? PINATA_HP))),
       flash: 0,
       flutter: 0,
       shake: 0,
@@ -191,12 +191,11 @@ export function Pinata(p: PinataProps): JSX.Element {
       owed: 0,
       /** The room has said the star bursts; the build-up is running. */
       charging: false,
-      charge: 0,
+      /** `performance.now()` when the room said so: the build-up is timed by the clock, not by frames. */
+      chargedAt: 0,
       pendingSeed: 0,
       /** The star has come apart. */
       broken: false,
-      /** Which way the picture leans in the slow motion. */
-      lean: 1,
       centre: new Vector3(0, STAR_Y, 0),
       before: new Vector3(0, STAR_Y, 0),
       velocity: new Vector3(),
@@ -241,20 +240,24 @@ export function Pinata(p: PinataProps): JSX.Element {
       state.burstSeed = seed
       state.charging = false
       state.broken = true
-      state.lean = seed & 1 ? 1 : -1
       // The cones go from where the star hangs at rest, the same on every
       // screen; the flash covers the little it had swung away from there.
       // The ball is gone in the same frame its scraps appear.
       burst.current?.fire(seed)
       parts.uniforms.uPiece.value[BALL].copy(NOWHERE)
+      // The ball's own fringe is not drawn any more (its strips are the last in the mesh).
+      parts.fringe.count = parts.fringe.userData.coneStrips as number
       parts.uniforms.uInertia.value.set(0, 0, 0)
       parts.shadow.visible = false
       state.flutter = 1.5
       state.flash = 0
       state.shake = 1
       state.shakePx = state.quick ? 0 : SHAKE_BREAK_PX
-      sfx.play('burst')
-      sfx.play('shimmer')
+      // With a build-up the sound of the break was put on the clock when the room spoke.
+      if (state.quick) {
+        sfx.play('burst')
+        sfx.play('shimmer')
+      }
 
       if (!state.quick) {
         props.current.onSlowMo?.(true)
@@ -295,6 +298,9 @@ export function Pinata(p: PinataProps): JSX.Element {
       parts.trail.arcAround(state.centre, 0.4, cam, width, height, side, hit, performance.now(), THEIR_TRAIL)
     }
 
+    /** The device, or the page, asks for reduced motion: nothing shakes. Asked each time, as the setting can change. */
+    const still = () => props.current.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches
+
     const onEvent = (e: RoomEvent) => {
       const now = performance.now()
       const mine = props.current.role === 'recipient' && now - state.swungAt < 1500
@@ -314,7 +320,7 @@ export function Pinata(p: PinataProps): JSX.Element {
         const side = mine ? Math.sign(state.swungX) || 1 : drawnSide
         const blow = Math.min(3, Math.max(1, e.damage))
         const force = 0.6 + 0.2 * blow
-        const wear = clamp01(e.total / PINATA_HP)
+        const wear = clamp01(e.total / (props.current.hp ?? PINATA_HP))
         const last = wear >= 1
 
         parts.cracks.add(e.crackSeed, e.damage, false, wear)
@@ -323,9 +329,9 @@ export function Pinata(p: PinataProps): JSX.Element {
         state.damage = wear
         state.flash = 1
         state.flutter = 0.7 + 0.2 * blow
-        // A light tap hardly moves the picture; a full blow takes the two pixels.
+        // A light tap hardly moves the picture; a full blow takes the two pixels. With reduced motion it stays still.
         state.shake = 1
-        state.shakePx = last ? SHAKE_LAST_PX : SHAKE_PX * (0.25 + 0.25 * blow)
+        state.shakePx = still() ? 0 : SHAKE_PX * (0.25 + 0.25 * blow)
 
         // Where the stick landed: a spark there, and scraps of crepe knocked off.
         if (star.current) {
@@ -357,16 +363,20 @@ export function Pinata(p: PinataProps): JSX.Element {
       } else if (e.t === 'burst') {
         if (state.burstSeed !== null || state.charging || !star.current) return
         setPhase('burst')
-        state.quick = props.current.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches
+        state.quick = still()
         if (state.quick) {
           breakNow(e.seed)
         } else {
           // The moment before: the frame loop runs the build-up and then breaks the star.
           state.charging = true
-          state.charge = 0
+          state.chargedAt = now
           state.pendingSeed = e.seed
+          // The pieces are worked out and sent to the card now, and the sound of the break is
+          // put on the audio clock, so the frame of the break itself has next to nothing to do.
           burst.current?.prepare(e.seed)
           sfx.play('inhale')
+          sfx.play('burst', { delay: BUILD_UP })
+          sfx.play('shimmer', { delay: BUILD_UP })
         }
       }
     }
@@ -470,10 +480,8 @@ export function Pinata(p: PinataProps): JSX.Element {
 
     // The moment before the break: the star shudders harder and harder, draws in, and the light gathers.
     let charge = 0
-    if (state.charging) {
-      state.charge += real
-      charge = Math.min(1, state.charge / BUILD_UP)
-    }
+    const charged = state.charging ? (now - state.chargedAt) / 1000 : 0
+    if (state.charging) charge = Math.min(1, charged / BUILD_UP)
     const shudder = charge * charge * 0.07
 
     const length = ROPE_LENGTH - motion.lift
@@ -551,27 +559,20 @@ export function Pinata(p: PinataProps): JSX.Element {
 
     if (state.charging) {
       burst.current?.charge(charge, state.centre, now * 0.004)
-      if (state.charge >= BUILD_UP) breakRef.current(state.pendingSeed)
+      if (charged >= BUILD_UP) breakRef.current(state.pendingSeed)
     }
 
     // A knock on the camera: two pixels at most in any direction for a blow,
-    // a little more for the last one and for the break. While time is slow the
-    // picture also leans a degree and comes a touch closer. Moving the canvas
-    // leaves the Stage's framing alone. None of it with reduced motion.
+    // a little more for the break, and a tremble in the build-up. Moving the
+    // canvas by a few pixels leaves the Stage's framing alone. With reduced
+    // motion `shakePx` is 0 and there is no build-up: nothing moves.
     state.shake *= Math.exp(-real * 16)
     const tremble = state.shake + 0.35 * charge * charge
-    const leaning = state.broken && !state.quick && state.burstAge < LEAN_SECONDS
-    if (tremble > 0.02 || leaning) {
-      const reach = (state.charging ? SHAKE_PX : state.shakePx) * Math.SQRT1_2 * tremble
+    const reach = (state.charging ? SHAKE_PX : state.shakePx) * Math.SQRT1_2 * tremble
+    if (tremble > 0.02 && reach > 0) {
       const x = reach * Math.sin(now * 0.09)
       const y = reach * Math.cos(now * 0.071)
-      if (leaning) {
-        const k = Math.sin((Math.PI * state.burstAge) / LEAN_SECONDS)
-        const lean = k * k
-        gl.domElement.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${(state.lean * LEAN_DEG * lean).toFixed(3)}deg) scale(${(1 + LEAN_ZOOM * lean).toFixed(4)})`
-      } else {
-        gl.domElement.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
-      }
+      gl.domElement.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
       state.shaking = true
     } else if (state.shaking) {
       gl.domElement.style.transform = ''

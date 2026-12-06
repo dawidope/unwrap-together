@@ -5,7 +5,7 @@ import { getQualityTier, tierSettings } from '../quality'
 import { timeScale } from '../slowmo'
 import { FLOOR_Y, NO_SHADOW_LAYER } from '../Stage'
 import { sceneTheme } from '../theme'
-import { burstCounts, burstParticles, type BurstParticle } from './burst'
+import { burstCounts, burstParticles } from './burst'
 import { createFlash } from './burstFlash'
 import { createBurstMeshes } from './burstMeshes'
 import { FIXED_STEP, createBurstSim, loadBurstSim, stepBurstSim, writeBurstSim } from './burstSim'
@@ -14,8 +14,10 @@ import { POINTS } from './star'
 
 export type BurstHandle = {
   /**
-   * The burst is coming, with this seed: works out the pieces now, so the
-   * frame of the break has less to do. `fire` does it itself if nobody asked.
+   * The burst is coming, with this seed: works out the pieces now, puts
+   * them at their start and sends them to the card, undrawn, so the frame of
+   * the break has nothing left to do but show them. `fire` does it itself if
+   * nobody asked.
    */
   prepare(seed: number): void
   /**
@@ -94,7 +96,7 @@ export function Burst(p: {
       /** How far the light has gone over to the reveal, 0..1. */
       warm: 0,
       /** The pieces of the burst to come, once they have been worked out. */
-      ready: null as { seed: number; particles: BurstParticle[]; chunks: ChunkLaunch[] } | null,
+      ready: null as { seed: number; chunks: ChunkLaunch[] } | null,
     }),
     [],
   )
@@ -108,8 +110,12 @@ export function Burst(p: {
     p.ref,
     () => ({
       prepare(seed) {
-        if (state.ready?.seed === seed) return
-        state.ready = { seed, particles: burstParticles(seed, parts.counts, coreRef.current), chunks: burstChunks(seed) }
+        if (state.fired || state.ready?.seed === seed) return
+        const particles = burstParticles(seed, parts.counts, coreRef.current)
+        state.ready = { seed, chunks: burstChunks(seed) }
+        loadBurstSim(parts.sim, particles, [x, y, z])
+        parts.meshes.dress(particles, false)
+        parts.meshes.glow.uGlowAt.value.set(x, y, z)
       },
       charge(k, at, turn) {
         if (state.fired) return
@@ -124,6 +130,7 @@ export function Burst(p: {
         u.uRingGain.value = 0
         u.uRays.value = 1.7 * k * k
         u.uRayFall.value = 5 - 2.2 * k
+        u.uRayEdge.value = 1
         u.uSpin.value = turn
         if (light.current) {
           light.current.position.set(at.x, at.y, at.z + 0.5)
@@ -131,11 +138,10 @@ export function Burst(p: {
         }
       },
       fire(seed) {
+        if (state.fired) return
         this.prepare(seed)
-        const { particles, chunks } = state.ready!
-        loadBurstSim(parts.sim, particles, [x, y, z])
-        parts.meshes.dress(particles)
-        parts.meshes.glow.uGlowAt.value.set(x, y, z)
+        const { chunks } = state.ready!
+        parts.meshes.show()
         const rig = pieces.current?.rig
         if (rig) {
           for (let i = 0; i < POINTS; i++) if (!rig.loose[i]) launchPiece(rig, i, atRest, chunks[i])
@@ -188,12 +194,12 @@ export function Burst(p: {
     const ringRadius = 0.25 + s * 5.5
     const rays = 2.4 * Math.exp(-r / 0.14) + 0.7 * Math.exp(-s / 0.12)
     // The quad is only as large as the light that is left: wide for the first
-    // blink, then the ring's width while it runs, then the beams, then just the ember.
-    const size = Math.max(
-      1.2 + 3.8 * Math.exp(-r / 0.3),
-      ringGain > 0.015 ? ringRadius * 2.3 + 0.3 : 0,
-      rays > 0.05 ? 3.4 : 0,
-    )
+    // blink, then the ring's width while it runs, then just the ember. It is
+    // the one thing in the burst that can fill a phone's screen. The beams
+    // are the dear part of it, so they are worked out only inside a disc of
+    // their own, which draws in as they fade.
+    const beams = rays > 0.05 ? 1.6 + 1.8 * Math.min(1, rays / 0.7) : 0
+    const size = Math.max(1.2 + 3.8 * Math.exp(-r / 0.3), ringGain > 0.015 ? ringRadius * 2.3 + 0.3 : 0, beams)
     u.uSize.value = size
     u.uCore.value = core
     u.uCoreTight.value = 90 * (size / 5) ** 2
@@ -202,8 +208,9 @@ export function Burst(p: {
     u.uRingThin.value = 75 * (size / 5)
     u.uRingGain.value = ringGain > 0.015 ? ringGain : 0
     u.uRays.value = rays > 0.05 ? rays - 0.05 : 0
-    // Reach of the beams in world units stays the same whatever the quad's size.
-    u.uRayFall.value = 0.65 * size
+    // The beams die away over a quarter of their disc, in world units, whatever the quad's size.
+    u.uRayEdge.value = beams / size
+    u.uRayFall.value = beams > 0 ? (2.2 * size) / beams : 3
     u.uSpin.value = 0.9 + s * 2.2 + r * 0.12
     flash.visible = core + halo + ringGain + rays > 0.02
     // Paper near the heart of the burst glows like a lantern while the ember lasts.

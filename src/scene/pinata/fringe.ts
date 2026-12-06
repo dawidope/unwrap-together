@@ -199,6 +199,14 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
     }
   })
 
+  // The cones' strips go first and the ball's last, so that once the ball is gone its strips are simply not drawn.
+  const ballStrips = pieces.filter((piece) => piece === BALL).length
+  const coneFirst = (list: number[], size: number) => list.push(...list.splice(0, ballStrips * size))
+  coneFirst(matrices, 16)
+  coneFirst(colors, 3)
+  coneFirst(bends, 3)
+  coneFirst(pieces, 1)
+
   // x across (-0.5..0.5), y from the glued edge (0) to the free end (1).
   const geometry = new PlaneGeometry(1, 1, 2, 4).translate(0, 0.5, 0)
   geometry.setAttribute('aBend', new InstancedBufferAttribute(new Float32Array(bends), 3))
@@ -250,6 +258,8 @@ export function createFringe(u: StarUniforms, tier: Tier, look: Pick<Look, 'core
   // The strips bend outside the box of the flat strip; the star is always in view anyway.
   mesh.frustumCulled = false
   mesh.name = 'pinata-fringe'
+  /** How many strips are on the cones: set `mesh.count` to this to leave the ball's out. */
+  mesh.userData.coneStrips = count - ballStrips
   return mesh
 }
 

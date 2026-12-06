@@ -21,9 +21,9 @@ export const SHADOW_OPACITY = 0.5
  * ball between them takes the `look`. A star that has already taken `damage` in `hits`
  * blows (a late join) starts with that many cracks, made up from `giftId`.
  */
-export function createPinataParts(tier: Tier, look: Look, giftId: string, damage: number, hits: number) {
+export function createPinataParts(tier: Tier, look: Look, giftId: string, damage: number, hits: number, hp = PINATA_HP) {
   const cracks = new CrackField(tier === 'high' ? 512 : 256)
-  for (const crack of restoredCracks(giftId, damage, hits, PINATA_HP)) cracks.add(crack.seed, crack.damage, true, crack.wear)
+  for (const crack of restoredCracks(giftId, damage, hits, hp)) cracks.add(crack.seed, crack.damage, true, crack.wear)
 
   const uniforms = createStarUniforms(cracks.texture)
   const body = createBody(uniforms, look)

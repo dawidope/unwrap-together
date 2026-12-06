@@ -97,22 +97,24 @@ export const sfx = {
     listeners.add(fn)
     return () => void listeners.delete(fn)
   },
-  play(name: Sfx, o?: { gain?: number; rate?: number }): void {
+  /** `delay` is in seconds from now; the sound keeps the rate time runs at when it is asked for. */
+  play(name: Sfx, o?: { gain?: number; rate?: number; delay?: number }): void {
     if (!ac || !master || !noise || isMutedNow()) return
     const recipe = recipes[name]
     if (!recipe) return
     const nodes: AudioNode[] = []
+    const delay = Math.max(0, o?.delay ?? 0)
     const v: Voice = {
       ac,
       out: master,
       noise,
-      t0: ac.currentTime + 0.005,
+      t0: ac.currentTime + 0.005 + delay,
       g: o?.gain ?? 1,
       r: effectiveRate(o?.rate, timeScale),
       add: (n) => (nodes.push(n), n),
     }
     const dur = recipe(v)
-    setTimeout(() => nodes.forEach((n) => n.disconnect()), (dur + 0.1) * 1000)
+    setTimeout(() => nodes.forEach((n) => n.disconnect()), (dur + delay + 0.1) * 1000)
   },
   loop(_name: 'rustle', on: boolean): void {
     if (!ac || !master || !noise) return

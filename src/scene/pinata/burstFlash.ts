@@ -23,6 +23,8 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
       /** The beams: brightness, how fast they die away from the centre (in the quad's own units), and their turn in radians. */
       uRays: { value: 0 },
       uRayFall: { value: 3 },
+      /** The beams are only worked out this far from the centre, as a share of the quad's half width. */
+      uRayEdge: { value: 1 },
       uSpin: { value: 0 },
       uColor: { value: new Color(sceneTheme.lidLight) },
     },
@@ -44,6 +46,7 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
       uniform float uRingGain;
       uniform float uRays;
       uniform float uRayFall;
+      uniform float uRayEdge;
       uniform float uSpin;
       uniform vec3 uColor;
       varying vec2 vAt;
@@ -60,7 +63,7 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
         vec3 light = mix(uColor, vec3(1.0), 0.6) * core * uCore
           + uColor * halo * uHalo
           + mix(uColor, vec3(1.0), 0.35) * ring * uRingGain;
-        if (uRays > 0.0) {
+        if (uRays > 0.0 && d < uRayEdge) {
           // Three sets of thin beams of different widths, turning against one another.
           float a = atan(vAt.y, vAt.x);
           float b1 = 0.5 + 0.5 * sin(a * 6.0 + uSpin);
@@ -70,8 +73,10 @@ export function createFlash(): Mesh<PlaneGeometry, ShaderMaterial> {
           b2 *= b2 * b2;
           b3 *= b3 * b3 * b3;
           float beams = 0.9 * b1 + 0.6 * b2 + 0.4 * b3;
-          light += uColor * beams * exp(-d * uRayFall) * smoothstep(0.0, 0.05, d) * uRays;
+          light += uColor * beams * exp(-d * uRayFall) * smoothstep(0.0, 0.05, d) * smoothstep(uRayEdge, uRayEdge * 0.7, d) * uRays;
         }
+        // Where there is next to no light there is nothing to blend.
+        if (light.r * fade < 0.003) discard;
         gl_FragColor = vec4(light * fade, 1.0);
       }`,
     blending: AdditiveBlending,

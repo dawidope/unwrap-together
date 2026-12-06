@@ -101,6 +101,7 @@ export function createHitFx(tier: Tier, floor: number) {
         u.uRingGain.value = 0
         u.uRays.value = 1.6 * spark
         u.uRayFall.value = 4.5
+        u.uRayEdge.value = 1
         u.uSpin.value = turn
         flash.visible = spark > 0
       }

@@ -1,6 +1,8 @@
 import { recipes, type Voice } from './recipes'
 
-export type Sfx = 'rustle' | 'rip' | 'zip' | 'whack' | 'crack' | 'whoosh' | 'burst' | 'chime' | 'thump' | 'join' | 'bells' | 'reveal'
+export type Sfx =
+  | 'rustle' | 'rip' | 'zip' | 'whack' | 'crack' | 'splinter' | 'whoosh' | 'inhale' | 'burst' | 'shimmer'
+  | 'chime' | 'thump' | 'join' | 'bells' | 'reveal'
 
 const KEY = 'ut.muted'
 

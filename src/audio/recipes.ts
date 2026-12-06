@@ -147,6 +147,57 @@ const whoosh: Recipe = (v) => {
   return d + 0.05
 }
 
+/** A few dry ticks, thinning out: paper and paste giving way. */
+function crackle(v: Voice, start: number, span: number, count: number, peak: number) {
+  let end = start
+  for (let i = 0; i < count; i++) {
+    const x = i / count
+    const at = start + span * (x * x + rnd(0, 0.5 / count))
+    const f = rnd(2600, 6200) * v.r
+    end = Math.max(end, noiseHit(v, 'bandpass', f, f * 0.7, 2.2, peak * (1 - 0.75 * x) * rnd(0.5, 1), 0.001, rnd(0.012, 0.03) / v.r, at))
+  }
+  return end
+}
+
+/** A heavier crack, for a hard blow or a shell that is nearly through: a woody knock under the snap, and it goes on splitting. */
+const splinter: Recipe = (v) => {
+  const o = tone(v, 'triangle', 330 * v.r, 120 * v.r, 0.09 / v.r)
+  const a = amp(v)
+  env(v, a.node, a.peak * 0.4, 0.003, 0.09 / v.r)
+  const lp = filt(v, 'lowpass', 1400 * v.r, 0.7)
+  o.connect(lp).connect(a.node)
+  return (
+    Math.max(
+      noiseHit(v, 'bandpass', 3400 * v.r, 1300 * v.r, 1.3, 0.5, 0.002, 0.12 / v.r),
+      noiseHit(v, 'highpass', 2200 * v.r, 2200 * v.r, 0.7, 0.22, 0.002, 0.05 / v.r, 0.025 / v.r),
+      crackle(v, 0.06 / v.r, 0.2 / v.r, 5, 0.26),
+    ) + 0.05
+  )
+}
+
+/** The breath before the break: air drawn in, rising, and cut off. As long as the build-up of the burst. */
+const inhale: Recipe = (v) => {
+  const d = 0.42 / v.r
+  const src = noiseSrc(v, d)
+  const f = sweep(v, 'bandpass', 320 * v.r, 2600 * v.r, d, 1.1)
+  const a = amp(v)
+  const g = a.node.gain
+  g.setValueAtTime(0.0001, v.t0)
+  g.exponentialRampToValueAtTime(a.peak * 0.3, v.t0 + d * 0.96)
+  g.linearRampToValueAtTime(0.0001, v.t0 + d + 0.015)
+  src.connect(f).connect(a.node)
+  // A low note rising under it.
+  const o = tone(v, 'sine', 98 * v.r, 196 * v.r, d)
+  const oa = amp(v)
+  oa.node.gain.setValueAtTime(0.0001, v.t0)
+  oa.node.gain.exponentialRampToValueAtTime(oa.peak * 0.2, v.t0 + d * 0.95)
+  oa.node.gain.linearRampToValueAtTime(0.0001, v.t0 + d + 0.02)
+  o.connect(oa.node)
+  // The shell creaks as it goes.
+  crackle(v, d * 0.35, d * 0.6, 6, 0.12)
+  return d + 0.08
+}
+
 const burst: Recipe = (v) => {
   const sw = 0.5 / v.r
   const src = noiseSrc(v, sw + 0.4 / v.r)
@@ -157,16 +208,62 @@ const burst: Recipe = (v) => {
   g.linearRampToValueAtTime(a.peak * 0.45, v.t0 + sw * 0.5)
   g.exponentialRampToValueAtTime(0.0001, v.t0 + sw + 0.4 / v.r)
   src.connect(f).connect(a.node)
-  const o = tone(v, 'sine', 90 * v.r, 32 * v.r, 0.7 / v.r)
+  // The body of it: a deep drop, with an octave above that a phone's speaker can carry.
+  const o = tone(v, 'sine', 84 * v.r, 28 * v.r, 0.95 / v.r)
   const sa = amp(v)
-  env(v, sa.node, sa.peak * 0.85, 0.01, 0.7 / v.r)
+  env(v, sa.node, sa.peak * 0.68, 0.008, 0.95 / v.r)
   o.connect(sa.node)
-  let end = sw + 0.4 / v.r
+  const o2 = tone(v, 'sine', 190 * v.r, 62 * v.r, 0.5 / v.r)
+  const sa2 = amp(v)
+  env(v, sa2.node, sa2.peak * 0.26, 0.006, 0.5 / v.r)
+  o2.connect(sa2.node)
+  // The shell itself: one dull thud of paper, then it goes on crackling as the pieces fly.
+  noiseHit(v, 'lowpass', 1800 * v.r, 260 * v.r, 0.7, 0.3, 0.003, 0.16 / v.r)
+  let end = Math.max(sw + 0.4 / v.r, crackle(v, 0.05 / v.r, 1.1 / v.r, 16, 0.2))
   const notes = [1046.5, 1318.5, 1568, 2093, 2637]
   notes.forEach((n, i) => {
     end = Math.max(end, chimeCluster(v, n, 0.1, (0.04 + i * 0.07) / v.r, 1.1 / v.r))
   })
   return end + 0.05
+}
+
+/**
+ * The slow motion beginning: a soft chord of voices, swelling and dying
+ * away, with a few small bells over it. Meant to be started at the break
+ * (at full speed, so it keeps its pitch while time slows).
+ */
+const shimmer: Recipe = (v) => {
+  const from = 0.1 / v.r
+  const swell = 0.45 / v.r
+  const hold = 2.3 / v.r
+  // D major, open: the voices are pairs of sines a few cents apart, each with a slow vibrato.
+  const chord = [293.66, 440, 587.33, 739.99, 880]
+  chord.forEach((f, i) => {
+    for (const cents of [-6, 7]) {
+      const hz = f * v.r * 2 ** (cents / 1200)
+      const o = tone(v, i < 2 ? 'triangle' : 'sine', hz, hz, swell + hold, from)
+      const lfo = tone(v, 'sine', rnd(4.2, 5.6), rnd(4.2, 5.6), swell + hold, from)
+      const depth = v.add(v.ac.createGain())
+      depth.gain.value = hz * 0.004
+      lfo.connect(depth).connect(o.frequency)
+      const lp = filt(v, 'lowpass', 1500 * v.r, 0.5)
+      const a = amp(v)
+      const g = a.node.gain
+      const peak = (0.05 * v.g) / (1 + i * 0.22)
+      g.setValueAtTime(0.0001, v.t0 + from)
+      g.linearRampToValueAtTime(peak, v.t0 + from + swell)
+      g.exponentialRampToValueAtTime(0.0001, v.t0 + from + swell + hold)
+      o.connect(lp).connect(a.node)
+    }
+  })
+  // Small bells, scattered.
+  const high = [1174.66, 1479.98, 1760, 2349.32, 2959.96]
+  let end = from + swell + hold
+  for (let i = 0; i < 9; i++) {
+    const at = from + (0.15 + i * 0.21 + rnd(0, 0.09)) / v.r
+    end = Math.max(end, bell(v, high[Math.floor(rnd(0, high.length))], 0.04 * (1 - i * 0.07), at, rnd(0.5, 0.9)))
+  }
+  return end + 0.1
 }
 
 const chime: Recipe = (v) => chimeCluster(v, 1318.5, 0.22, 0, 1.2 / v.r) + 0.05
@@ -246,4 +343,6 @@ const reveal: Recipe = (v) => {
   return end + 0.1
 }
 
-export const recipes: Record<string, Recipe> = { rustle, rip, zip, whack, crack, whoosh, burst, chime, thump, join, bells, reveal }
+export const recipes: Record<string, Recipe> = {
+  rustle, rip, zip, whack, crack, splinter, whoosh, inhale, burst, shimmer, chime, thump, join, bells, reveal,
+}

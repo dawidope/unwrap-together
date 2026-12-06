@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
-import type { GiftPublic, Role, RoomState, TailPoint } from '../../../shared/protocol'
+import type { ClipState, GiftPublic, Role, RoomState, TailPoint } from '../../../shared/protocol'
 import { sfx } from '../../audio/sfx'
 import { getGift } from '../../lib/api'
 import { Stage } from '../../scene/Stage'
 import { roomEvents } from '../../net/events'
+import { CameraNudge } from '../../ui/CameraNudge'
 import { CameraToggle } from '../../ui/CameraToggle'
 import { DemoBanner } from '../../ui/DemoBanner'
 import { Hint } from '../../ui/Hint'
@@ -108,7 +109,16 @@ export function GiftLive(p: {
     width: call.reactionWidth,
   })
   // A demo's reaction never leaves the recipient's device, so there is no clip to ask for.
-  const giverClip = useGiverClip(gift.id, p.giverKey, !demo && you === 'giver' && (!live || beats.done))
+  const giverClip = useGiverClip(gift.id, p.giverKey, !demo && you === 'giver' && (!live || beats.done), room.clip === 'sent')
+
+  // The room is told when the clip is on its way to the giver and when it has arrived (or that the
+  // sending failed), and nothing else about it. Said again if the line dropped in between.
+  const [sending, setSending] = useState<ClipState | null>(null)
+  const roomClip = room.clip ?? 'none'
+  useEffect(() => {
+    if (sending === null || you !== 'recipient' || demo || !p.online || roomClip === sending) return
+    line.send({ t: 'clip', state: sending })
+  }, [sending, roomClip, you, demo, p.online, line])
   const pinata = usePinataProgress(room)
   const box = useBoxProgress(room, you)
   const hud = useRef<HudPinataHandle>(null)
@@ -238,6 +248,10 @@ export function GiftLive(p: {
     ? null
     : gift.mode === 'pinata' ? (room.phase === 'open' ? 'swing' as const : null)
       : room.phase === 'together' ? 'pull' as const : 'peel' as const
+  // The tag is up once the gift has come to rest; for the recipient whose reaction is being kept, from
+  // the moment the gift is lit, with only the developing print on it.
+  const settled = !live || beats.done
+  const keeping = live && you === 'recipient' && beats.lit && (clip.pending || !!clip.frames)
   const caption = live
     ? `Opened together${openedAt ? ` at ${openedAt}` : ''}`
     : day(openedOn) ? `Opened on ${day(openedOn)}` : 'Opened together'
@@ -299,6 +313,17 @@ export function GiftLive(p: {
           )}
         </header>
 
+        {live && you !== 'spectator' && (
+          <CameraNudge
+            partner={partner}
+            on={call.on}
+            unavailable={!!call.failure}
+            demo={demo && elf && you === 'recipient'}
+            open={opening && !room.paused && !inFilm}
+            onTurnOn={() => call.toggle(true)}
+          />
+        )}
+
         <div className="ut-grow" />
 
         {live && room.phase === 'lobby' && (
@@ -310,6 +335,7 @@ export function GiftLive(p: {
             recipientLink={`${location.origin}/g/${gift.id}`}
             roomCode={`${gift.id.slice(0, 3)}-${gift.id.slice(3, 6)}`.toUpperCase()}
             cameraOn={call.on}
+            onCamera={you !== 'spectator' && !call.failure ? () => call.toggle(true) : undefined}
           />
         )}
 
@@ -329,8 +355,9 @@ export function GiftLive(p: {
           </div>
         )}
 
-        {(!live || beats.done) && (
+        {(settled || keeping) && (
           <Reveal
+            settled={settled}
             role={you}
             from={names.from}
             to={names.to}
@@ -339,8 +366,9 @@ export function GiftLive(p: {
             caption={caption}
             note={live && gift.mode === 'box' ? gift.note : undefined}
             onReact={(emoji) => line.send({ t: 'react', emoji })}
-            consent={clip.frames ? { frames: clip.frames, onDone: (outcome) => outcome === 'deleted' && clip.discard() } : undefined}
+            consent={clip.frames || clip.pending ? { frames: clip.frames, onDone: (outcome) => outcome === 'deleted' && clip.discard(), onState: setSending } : undefined}
             clip={giverClip}
+            clipState={room.clip}
           />
         )}
       </div>

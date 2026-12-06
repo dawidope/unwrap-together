@@ -6,11 +6,11 @@ const pixels = (v: MediaTrackConstraints) =>
 const fps = (v: MediaTrackConstraints) => v.frameRate as ConstrainDoubleRange
 
 describe('callProfile', () => {
-  it('keeps the high tier as it was: 640x480 at 24-30 fps, no bitrate cap, 240 px reaction frames', () => {
+  it('keeps the high tier as it was: 640x480 at 24-30 fps, no bitrate cap, 480 px reaction frames', () => {
     const p = callProfile('high', false)
     expect(p.video).toMatchObject({ facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } })
     expect(p.maxBitrate).toBeUndefined()
-    expect(p.reactionWidth).toBe(240)
+    expect(p.reactionWidth).toBe(480)
     expect(p.micOn).toBe(true)
     expect(p.audio).toBe(AUDIO)
   })
@@ -23,7 +23,11 @@ describe('callProfile', () => {
     expect(fps(low.video).max).toBeLessThanOrEqual(20)
     expect(fps(low.video).ideal).toBeLessThanOrEqual(fps(low.video).max!)
     expect(low.maxBitrate).toBe(500_000)
+    expect(low.reactionWidth).toBe(320)
     expect(low.reactionWidth).toBeLessThan(high.reactionWidth)
+    // The camera itself gives at least as many pixels as a reaction frame keeps.
+    expect((low.video.width as ConstrainULongRange).ideal).toBeGreaterThanOrEqual(low.reactionWidth)
+    expect((high.video.width as ConstrainULongRange).ideal).toBeGreaterThanOrEqual(high.reactionWidth)
     expect(low.micOn).toBe(true)
   })
 

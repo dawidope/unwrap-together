@@ -7,7 +7,7 @@ export const VIDEO: MediaTrackConstraints = {
   height: { ideal: 480 },
   frameRate: { ideal: 24, max: 30 },
 }
-/** A low-tier phone's camera: the windows are 64-96 px (240 px enlarged), so a smaller, slower picture loses nothing. */
+/** A low-tier phone's camera: the windows are 64-96 px (240 px enlarged) and its reaction frames 320 px, so a smaller, slower picture loses nothing. */
 export const VIDEO_LOW: MediaTrackConstraints = {
   facingMode: 'user',
   width: { ideal: 480 },
@@ -41,7 +41,7 @@ export function callProfile(tier: Tier, demo: boolean): CallProfile {
     audio: AUDIO,
     micOn: !demo,
     maxBitrate: low ? 500_000 : undefined,
-    reactionWidth: low ? 160 : 240,
+    reactionWidth: low ? 320 : 480,
   }
 }
 

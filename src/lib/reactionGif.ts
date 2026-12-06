@@ -1,10 +1,10 @@
-import { CLIP_FRAME_MS, CLIP_HOLD_MS } from './clipTiming'
+import { CLIP_FRAME_MS, CLIP_HOLD_MS, GIF_MAX_WIDTH } from './clipTiming'
 import { encodeGif, type RgbaFrame } from './gif'
 
 /**
- * The delay of each of `count` frames in the GIF, in ms. GIF counts in 10 ms steps, so 125 ms
- * becomes 130, 120, 130, … (each frame ends where 125 ms steps would end it, no drift); the
- * last frame is the hold.
+ * The delay of each of `count` frames in the GIF, in ms. GIF counts in 10 ms steps: a frame time
+ * that is not a whole number of them is rounded so that each frame ends where it should (no
+ * drift); the last frame is the hold.
  */
 export function clipDelays(count: number): number[] {
   const end = (i: number) => 10 * Math.round((i * CLIP_FRAME_MS) / 10)
@@ -60,16 +60,21 @@ async function load(src: string): Promise<HTMLImageElement> {
 /** A moment for the page between two frames' worth of work. */
 const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
+/** The GIF's size for a clip whose first frame is `width` x `height`: as it is, or scaled down to GIF_MAX_WIDTH wide. */
+export function gifSize(width: number, height: number): { width: number; height: number } {
+  if (width <= GIF_MAX_WIDTH) return { width, height }
+  return { width: GIF_MAX_WIDTH, height: Math.max(1, Math.round((height * GIF_MAX_WIDTH) / width)) }
+}
+
 /**
- * The pixels of each frame (JPEG data URLs), all at the size of the first. A frame of another
+ * The pixels of each frame (JPEG data URLs), all at the size of the first (at most GIF_MAX_WIDTH wide). A frame of another
  * shape (the camera turned mid-clip) is cropped to fill, not stretched. The JPEGs are decoded off
  * the page's thread; reading their pixels is a short step per frame, with a breath between them.
  */
 async function decodeFrames(urls: readonly string[]): Promise<RgbaFrame[]> {
   const images = await Promise.all(urls.map(load))
-  const width = images[0]?.naturalWidth ?? 0
-  const height = images[0]?.naturalHeight ?? 0
-  if (!width || !height) throw new Error('The clip could not be read.')
+  if (!images[0]?.naturalWidth || !images[0].naturalHeight) throw new Error('The clip could not be read.')
+  const { width, height } = gifSize(images[0].naturalWidth, images[0].naturalHeight)
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

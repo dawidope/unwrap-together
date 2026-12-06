@@ -8,7 +8,9 @@ import { copyText } from '../lib/copyText'
 /**
  * The waiting room, on the tag under the gift. The giver gets the
  * recipient's link again, three ways (a QR for the phone across the table,
- * share or copy, and a second tab); the recipient only has to wait. Everything
+ * share or copy, and a second tab); the recipient only has to wait. While this
+ * side's camera is off, the tag says what it is for and has the button for it
+ * (the browser asks only after that tap). Everything
  * here has to fit the band the Stage keeps free under the gift on a phone.
  */
 export function Lobby(p: {
@@ -21,6 +23,8 @@ export function Lobby(p: {
   recipientLink: string
   roomCode: string
   cameraOn: boolean
+  /** Turns this side's camera and mic on; absent where there is nothing to turn on (blocked, none, only watching). */
+  onCamera?: () => void
 }): JSX.Element {
   const [said, setSaid] = useState<string>()
   // "We'll chime" is only true once the browser lets us make a sound, which takes a tap.
@@ -51,6 +55,8 @@ export function Lobby(p: {
     say((await copyText(p.recipientLink)) ? 'Link copied. Paste it to ' + p.to + '.' : 'Press and hold the QR to copy the link')
   }
 
+  const invite = !p.cameraOn && !!p.onCamera && p.role !== 'spectator'
+
   return (
     <Tag as="section" small className="ut-cue ut-lobby" aria-label="Waiting room">
       <h2 className="ut-wait">Waiting for {p.partner}<span className="ut-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></h2>
@@ -69,9 +75,19 @@ export function Lobby(p: {
           {p.from} wrapped something for you. It only opens when you are both here; {silent ? 'tap anywhere for sound, and we’ll chime.' : 'we’ll chime.'}
         </p>
       )}
+      {invite && (
+        <div className="ut-caminvite">
+          <p>
+            {p.role === 'giver'
+              ? `${p.to} sees your face as it opens.`
+              : `${p.from} sees your face as it opens, and you can send them your reaction, only if you choose.`}
+          </p>
+          <button type="button" className="ut-btn-s" onClick={p.onCamera}>Turn on camera</button>
+        </div>
+      )}
       <div className="ut-foot" role="status">
         <span>{said ?? (p.role === 'giver' ? `Keep this page open. ${chime}` : `Room ${p.roomCode}`)}</span>
-        {!said && <span>{p.cameraOn ? (p.role === 'giver' ? 'Camera and mic on' : 'Camera and mic on, never stored') : 'Camera and mic off'}</span>}
+        {!said && !invite && <span>{p.cameraOn ? (p.role === 'giver' ? 'Camera and mic on' : 'Camera and mic on, never stored') : 'Camera and mic off'}</span>}
       </div>
     </Tag>
   )

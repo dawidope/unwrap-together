@@ -3,6 +3,7 @@ import type { Role, RoomState } from '../../../shared/protocol'
 import { getReaction } from '../../lib/api'
 import { roomEvents } from '../../net/events'
 import { useLive } from './liveStore'
+import { watchClip } from './giverClip'
 import { createPullNotes } from './pullNotes'
 
 /** How broken the star is: the room's count when we joined, then every hit as it lands. */
@@ -64,39 +65,29 @@ export function useBoxProgress(room: RoomState, you: Role) {
   return { pulled, peeledMore }
 }
 
-const CLIP_EVERY_MS = 5000
-const CLIP_TRIES = 40
-
 /**
  * The recipient's reaction clip, for the giver. It may arrive minutes after
  * the gift has opened (the recipient decides), so this keeps asking for a
- * while. Null until there is one.
+ * while; when the room says it has arrived (`sent`), it is asked for at once.
+ * Null until there is one.
  */
-export function useGiverClip(giftId: string, giverKey: string | undefined, active: boolean): string[] | null {
+export function useGiverClip(giftId: string, giverKey: string | undefined, active: boolean, sent = false): string[] | null {
   const [clip, setClip] = useState<string[] | null>(null)
+  const watch = useRef<ReturnType<typeof watchClip>>(null)
 
   useEffect(() => {
     if (!active || !giverKey) return
-    let live = true
-    let tries = 0
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const ask = async () => {
-      tries++
-      try {
-        const frames = await getReaction(giftId, giverKey)
-        if (!live) return
-        if (frames && frames.length > 0) return setClip(frames)
-      } catch {
-        // Not ours to see, or the network blinked: asking again will not hurt.
-      }
-      if (live && tries < CLIP_TRIES) timer = setTimeout(() => void ask(), CLIP_EVERY_MS)
-    }
-    void ask()
+    const w = watchClip({ ask: () => getReaction(giftId, giverKey), onClip: setClip })
+    watch.current = w
     return () => {
-      live = false
-      clearTimeout(timer)
+      w.stop()
+      if (watch.current === w) watch.current = null
     }
   }, [giftId, giverKey, active])
+
+  useEffect(() => {
+    if (sent) watch.current?.nudge()
+  }, [sent])
 
   return clip
 }

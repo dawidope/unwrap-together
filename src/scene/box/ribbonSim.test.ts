@@ -116,6 +116,75 @@ describe('chain', () => {
     expect(wound(0)).toBeLessThan(0.65)
   })
 
+  it('a segment never crosses the box between two outside points', () => {
+    // Long segments (a coarse chain that has just been fed), drawn from the middle of the top to a hand
+    // low in front of a face, then carried round the upright edge to the next face and up over the top.
+    const seg = 0.11
+    const points: number[] = []
+    for (let i = 0; i < 15; i++) points.push(-(14 - i) * seg, 1.02, 0.05)
+    const c = createChain(points, 15, seg)
+    c.pinEnd = c.pinStart = true
+    c.grip = 0
+    const sim = createSim([c], WORLD)
+    const grad = new Float32Array(3)
+    const hand = (u: number): [number, number, number] => {
+      // Out in front of the -x face, round the corner at (-0.6, 0.6), in front of the +z face, then up and over.
+      if (u < 1) return [-0.75, 0.75 - 0.4 * u, 0.2 + 0.45 * u]
+      if (u < 2) return [-0.75 + 0.6 * (u - 1), 0.35, 0.65 + 0.12 * (u - 1)]
+      return [-0.15 + 0.5 * (u - 2), 0.35 + 0.85 * (u - 2), 0.77 - 2 * Math.max(0, u - 2.8)]
+    }
+    let lowest = 1
+    for (let frame = 0; frame < 420; frame++) {
+      const [x, y, z] = hand(frame / 140)
+      place(c, 0, x, y, z)
+      sim.step(1 / 60)
+      if (frame < 20) continue
+      for (let i = 0; i < c.n - 1; i++) {
+        for (let k = 0; k <= 8; k++) {
+          const f = k / 8
+          const d = boxDistance(SHAPE, c.p[i * 3] + (c.p[i * 3 + 3] - c.p[i * 3]) * f, c.p[i * 3 + 1] + (c.p[i * 3 + 4] - c.p[i * 3 + 1]) * f, c.p[i * 3 + 2] + (c.p[i * 3 + 5] - c.p[i * 3 + 2]) * f, grad)
+          lowest = Math.min(lowest, d)
+        }
+      }
+    }
+    // Nowhere along any segment, at any moment, is the ribbon inside the box (or nearer than a third of its skin).
+    expect(lowest).toBeGreaterThan(WORLD.skin / 3)
+  })
+
+  it('a tail dragged around an edge stays outside the inflated box', () => {
+    // The band is `band` wide to either side of the chain. Drawn down along an upright edge of the box it cannot
+    // sit astride the edge (a flat band does not bend along its length): it lies on one face, clear of the edge.
+    const band = 0.07
+    const c = line(24, [-1.15, 1.03, 1.15].map((v, k) => (k === 1 ? v : v * 0.94)) as [number, number, number], [Math.SQRT1_2 * 0.999, 0, -Math.SQRT1_2 * 0.999], 30)
+    c.pinEnd = c.pinStart = true
+    c.grip = 0
+    const sim = createSim([c], { ...WORLD, band })
+    // The hand goes down the corner, a little way out from it.
+    for (let frame = 0; frame < 300; frame++) {
+      const u = Math.min(1, frame / 120)
+      place(c, 0, -0.63, 1.0 - 0.75 * u, 0.63)
+      sim.step(1 / 60)
+      feed(c, Math.max(0, 0.004 * (1 - u)))
+    }
+    const grad = new Float32Array(3)
+    let onFaces = 0
+    for (let i = 2; i < c.n - 2; i++) {
+      const x = c.p[i * 3]
+      const y = c.p[i * 3 + 1]
+      const z = c.p[i * 3 + 2]
+      const d = boxDistance(SHAPE, x, y, z, grad)
+      expect(d).toBeGreaterThan(WORLD.skin - 1e-4)
+      // Where it runs down the side of the box, in touch with it...
+      const run = Math.abs(c.p[i * 3 + 4] - c.p[i * 3 - 2]) / Math.hypot(c.p[i * 3 + 3] - c.p[i * 3 - 3], c.p[i * 3 + 4] - c.p[i * 3 - 2], c.p[i * 3 + 5] - c.p[i * 3 - 1])
+      if (y > SHAPE.top - 0.12 || d > 0.03 || run < 0.9) continue
+      onFaces++
+      // ...the whole width of the band is on one face: the chain is at least half a band from the upright edge.
+      const fromEdge = Math.max(SHAPE.half - Math.abs(x), SHAPE.half - Math.abs(z))
+      expect(fromEdge).toBeGreaterThan(band - 0.012)
+    }
+    expect(onFaces).toBeGreaterThan(3)
+  })
+
   it('feed pays ribbon out and reels it in at the anchor', () => {
     const c = line(10, [0, 2, 0], [1, 0, 0], 40)
     c.pinEnd = true

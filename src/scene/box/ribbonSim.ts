@@ -25,6 +25,12 @@ export type World = {
   floor: number
   /** How well the floor holds a ribbon that lies on it, 0..1 (1 if left out). It may be changed between steps. */
   rough?: number
+  /**
+   * Half the width of the band the chains stand for (0 if left out: a thread). A flat band does not bend
+   * along its length, so one that runs along an edge of the box cannot sit astride it: it is moved on to
+   * one of the two faces, clear of the edge by this much.
+   */
+  band?: number
 }
 
 /**
@@ -236,6 +242,24 @@ function rub(prev: Float32Array, p: Float32Array, k: number, nx: number, ny: num
   prev[k + 2] += into * nz + sz * slide
 }
 
+/** The same curve as `smooth` in the scene: 0 below `from`, 1 above `to`. */
+function ramp(from: number, to: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Keeps a band that runs along an edge of the box off that edge. `a` and `b`
+ * are how far the point is past the two faces that meet in the edge (as
+ * `boxDistance` measures: 0 where the rounding starts), `inset` how far from
+ * the edge the band's middle must stay. Returns which to change (0: neither,
+ * 1: `a`, 2: `b`): the point goes along the face it is more on, away from the edge.
+ */
+function astride(a: number, b: number, inset: number, reach: number): number {
+  if (inset <= 0 || a > reach || b > reach || a <= -inset || b <= -inset) return 0
+  return a < b ? 1 : 2
+}
+
 /** The chains in their world. */
 export function createSim(chains: Chain[], world: World): Sim {
   let carry = 0
@@ -287,6 +311,7 @@ export function createSim(chains: Chain[], world: World): Sim {
     const last = c.pinEnd ? n - 2 : n - 1
     const { box, skin, floor } = world
     const grip = c.grip
+    const band = world.band ?? 0
     const rough = world.rough ?? 1
     {
       // Satin has some body: it resists bending a little, and does not fold back on itself at all.
@@ -368,6 +393,120 @@ export function createSim(chains: Chain[], world: World): Sim {
       if (c.pinEnd) tether(c, n - 1, -1, first, last)
       if (c.pinStart) tether(c, 0, 1, first, last)
 
+      // A band is not a thread. Where it runs along an edge of the box, in touch with it, its middle keeps
+      // half its width from the edge: the whole of it lies on one face.
+      if (band > 0) {
+        const inner = box.half - box.radius
+        const reach = box.radius + skin + 0.02
+        for (let i = first; i <= last; i++) {
+          const k = i * 3
+          const before = (i > 0 ? i - 1 : 0) * 3
+          const after = (i < n - 1 ? i + 1 : n - 1) * 3
+          const tx = p[after] - p[before]
+          const ty = p[after + 1] - p[before + 1]
+          const tz = p[after + 2] - p[before + 2]
+          const tl = Math.sqrt(tx * tx + ty * ty + tz * tz)
+          if (tl < 1e-9) continue
+          const qx = Math.abs(p[k]) - inner
+          const qy = p[k + 1] - (box.top - box.radius)
+          const qz = Math.abs(p[k + 2]) - inner
+          // Nor can it lie over a corner of the box, where three faces meet. Where it goes over an edge it does
+          // so clear of the corners at that edge's ends: it is slid along the edge, away from the nearer one.
+          // (The edges of the top that run along z, those along x, then the upright ones: at a corner itself
+          // the first of these takes it, which is as good a side to slip to as the other.)
+          const near = -0.005
+          if (qx > near && qy > near && qx <= reach && qy <= reach && qz > -band) {
+            p[k + 2] += ((p[k + 2] < 0 ? -1 : 1) * (inner - band) - p[k + 2]) * 0.5
+          } else if (qz > near && qy > near && qz <= reach && qy <= reach && qx > -band) {
+            p[k] += ((p[k] < 0 ? -1 : 1) * (inner - band) - p[k]) * 0.5
+          } else if (qx > near && qz > near && qx <= reach && qz <= reach && qy > -band) {
+            p[k + 1] += (box.top - box.radius - band - p[k + 1]) * 0.5
+          }
+          // And along an edge: the upright edges (below the top), then the edges of the top, along z and along x.
+          if (qy <= 0) {
+            const inset = band * ramp(0.8, 0.95, Math.abs(ty) / tl)
+            const which = astride(qx, qz, inset, reach)
+            if (which === 1) p[k] += ((p[k] < 0 ? -1 : 1) * (inner - inset) - p[k]) * 0.5
+            else if (which === 2) p[k + 2] += ((p[k + 2] < 0 ? -1 : 1) * (inner - inset) - p[k + 2]) * 0.5
+          }
+          for (let side = 0; side < 2; side++) {
+            const o = side === 0 ? k : k + 2
+            const q = side === 0 ? qx : qz
+            const along = Math.abs(side === 0 ? tz : tx) / tl
+            const inset = band * ramp(0.8, 0.95, along)
+            const which = astride(q, qy, inset, reach)
+            if (which === 1) p[o] += ((p[o] < 0 ? -1 : 1) * (inner - inset) - p[o]) * 0.5
+            else if (which === 2) p[k + 1] += (box.top - box.radius - inset - p[k + 1]) * 0.5
+          }
+        }
+      }
+
+      // Nor may the ribbon between two points cut through the box where both are outside it (across an edge):
+      // each segment is tried at three places along it, and its ends are moved until those are outside too.
+      for (let i = 0; i < n - 1; i++) {
+        const a = i * 3
+        const b = a + 3
+        const fixedA = i < first
+        const fixedB = i + 1 > last
+        if (fixedA && fixedB) continue
+        for (let part = 1; part <= 3; part++) {
+          const f = part / 4
+          if (band > 0) {
+            // Where the ribbon goes over an edge between two of its points, it does so clear of the corners at
+            // the edge's ends, as its points do (above): both ends of the segment are slid along the edge.
+            const inner = box.half - box.radius
+            const reach = box.radius + skin + 0.02
+            const mx = p[a] + (p[b] - p[a]) * f
+            const my = p[a + 1] + (p[b + 1] - p[a + 1]) * f
+            const mz = p[a + 2] + (p[b + 2] - p[a + 2]) * f
+            const qx = Math.abs(mx) - inner
+            const qy = my - (box.top - box.radius)
+            const qz = Math.abs(mz) - inner
+            let o = -1
+            let move = 0
+            if (qx > -0.005 && qy > -0.005 && qx <= reach && qy <= reach && qz > -band) {
+              o = 2
+              move = (mz < 0 ? -1 : 1) * (inner - band) - mz
+            } else if (qz > -0.005 && qy > -0.005 && qz <= reach && qy <= reach && qx > -band) {
+              o = 0
+              move = (mx < 0 ? -1 : 1) * (inner - band) - mx
+            } else if (qx > -0.005 && qz > -0.005 && qx <= reach && qz <= reach && qy > -band) {
+              o = 1
+              move = box.top - box.radius - band - my
+            }
+            if (o >= 0) {
+              if (!fixedA) p[a + o] += move * 0.5
+              if (!fixedB) p[b + o] += move * 0.5
+            }
+          }
+          const d = boxDistance(box, p[a] + (p[b] - p[a]) * f, p[a + 1] + (p[b + 1] - p[a + 1]) * f, p[a + 2] + (p[b + 2] - p[a + 2]) * f, grad) - skin
+          if (d >= 1e-4) continue
+          // It rests on the box here, between its points (over an edge): the box holds it here as it holds a point.
+          if (pass === PASSES - 1) {
+            const gx = grad[0]
+            const gy = grad[1]
+            const gz = grad[2]
+            if (!fixedA) rub(prev, p, a, gx, gy, gz, 0.0012 * grip, 0.12 * grip)
+            if (!fixedB) rub(prev, p, b, gx, gy, gz, 0.0012 * grip, 0.12 * grip)
+            boxDistance(box, p[a] + (p[b] - p[a]) * f, p[a + 1] + (p[b + 1] - p[a + 1]) * f, p[a + 2] + (p[b + 2] - p[a + 2]) * f, grad)
+          }
+          // (A segment that lies on a face is not in it: only a real cut is undone, or its points would be
+          // lifted off the face a hair at a time.)
+          if (d >= -1e-4) continue
+          // The least the two ends can move for that place to come out by `d`.
+          const wa = fixedA ? 0 : 1 - f
+          const wb = fixedB ? 0 : f
+          const share = -d / (wa * (1 - f) + wb * f)
+          p[a] += grad[0] * share * wa
+          p[a + 1] += grad[1] * share * wa
+          p[a + 2] += grad[2] * share * wa
+          p[b] += grad[0] * share * wb
+          p[b + 1] += grad[1] * share * wb
+          p[b + 2] += grad[2] * share * wb
+        }
+      }
+
+      // Last of all the points themselves, and what the surfaces hold of them: nothing moves a point after that.
       for (let i = first; i <= last; i++) {
         const k = i * 3
         const d = boxDistance(box, p[k], p[k + 1], p[k + 2], grad) - skin
@@ -386,6 +525,7 @@ export function createSim(chains: Chain[], world: World): Sim {
           if (pass === PASSES - 1) rub(prev, p, k, 0, 1, 0, 0.0005 * rough, 0.1 * rough)
         }
       }
+
     }
   }
 

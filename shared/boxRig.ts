@@ -7,4 +7,4 @@ import type { TailPoint } from './protocol.ts'
  * is that point written down for the server, whose elf takes the tail from
  * here. A test on the client (`hands.test.ts`) holds the two together.
  */
-export const GIVER_TAIL_REST: TailPoint = [-0.695, 0.61, 0.254]
+export const GIVER_TAIL_REST: TailPoint = [-0.705, 0.64, 0.288]

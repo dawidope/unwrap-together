@@ -1,8 +1,13 @@
-/** The reactions API refuses a frame whose data URL is longer than this, and a clip longer than MAX_REACTION_FRAMES. */
-export const MAX_REACTION_FRAME_CHARS = 60_000
-export const MAX_REACTION_FRAMES = 24
+import { MAX_REACTION_FRAMES, MAX_REACTION_FRAME_CHARS } from '../../shared/rules'
+import { CLIP_FPS, CLIP_SECONDS } from '../lib/clipTiming'
 
-const QUALITIES = [0.6, 0.45, 0.3]
+/** The reactions API refuses a frame whose data URL is longer than MAX_REACTION_FRAME_CHARS, and a clip longer than MAX_REACTION_FRAMES. */
+export { MAX_REACTION_FRAMES, MAX_REACTION_FRAME_CHARS }
+
+/** JPEG qualities, best first: a frame steps down only if its data URL would not fit. */
+export const REACTION_QUALITIES: readonly number[] = [0.8, 0.68, 0.55]
+/** Frame width where the tier does not say (see `callProfile`). */
+export const REACTION_WIDTH = 480
 
 /** The last few seconds of the recipient's face, as JPEG data URLs. It lives in memory only. */
 export class ReactionBuffer {
@@ -10,7 +15,7 @@ export class ReactionBuffer {
   private readonly ring: string[] = []
   private next = 0
 
-  constructor(fps = 8, seconds = 3) {
+  constructor(fps = CLIP_FPS, seconds = CLIP_SECONDS) {
     this.size = Math.max(1, Math.min(MAX_REACTION_FRAMES, Math.round(fps * seconds)))
   }
 
@@ -34,18 +39,9 @@ export class ReactionBuffer {
   }
 }
 
-/** `count` frames spread evenly from the first to the last, each with its position in the clip. */
-export function sampleEvenly(frames: readonly string[], count: number): { index: number; frame: string }[] {
-  if (frames.length <= count) return frames.map((frame, index) => ({ index, frame }))
-  return Array.from({ length: count }, (_, i) => {
-    const index = Math.round((i * (frames.length - 1)) / (count - 1))
-    return { index, frame: frames[index] }
-  })
-}
-
 /** A JPEG data URL short enough for the reactions API, stepping the quality down if it must; null if it never fits. */
 export function encodeFrame(canvas: { toDataURL(type: string, quality: number): string }): string | null {
-  for (const q of QUALITIES) {
+  for (const q of REACTION_QUALITIES) {
     const url = canvas.toDataURL('image/jpeg', q)
     if (url.length <= MAX_REACTION_FRAME_CHARS) return url
   }
@@ -61,8 +57,8 @@ export function startReactionCapture(
   buffer: ReactionBuffer,
   o: { fps?: number; width?: number } = {},
 ): { stop(): void } {
-  const fps = o.fps ?? 8
-  const width = o.width ?? 240
+  const fps = o.fps ?? CLIP_FPS
+  const width = o.width ?? REACTION_WIDTH
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   const timer = setInterval(() => {

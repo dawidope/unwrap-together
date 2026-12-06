@@ -1,4 +1,4 @@
-import type { ClientMsg, Phase, Role, RoomState, ServerMsg, TailPoint } from '../shared/protocol.ts'
+import type { ClientMsg, ClipState, Phase, Role, RoomState, ServerMsg, TailPoint } from '../shared/protocol.ts'
 import {
   TILE_COUNT, PEEL_REVEAL_RATIO, RIBBON_THRESHOLD, RIBBON_HOLD_MS, PULL_STALE_MS,
   PINATA_HP, SWING_COOLDOWN_MS, PINATA_INTRO_MS, damageFor, clamp01, clampUnit,
@@ -6,7 +6,7 @@ import {
 import { hashString } from '../shared/rng.ts'
 import { toPublic, type GiftRecord } from './gift.ts'
 
-export interface RoomSnapshot { phase: Phase; peeled: number[]; damage: number; hits: number; updatedAt: number }
+export interface RoomSnapshot { phase: Phase; peeled: number[]; damage: number; hits: number; updatedAt: number; clip?: ClipState }
 export type Audience = 'all' | 'others' | 'self'
 export interface Outgoing { to: Audience; msg: ServerMsg }
 export interface RoomDeps { now(): number; random(): number }
@@ -55,6 +55,7 @@ export class Room {
   private lastSwingAt = -Infinity
   private togetherElapsed = 0
   private lastTickAt: number
+  private clip: ClipState = 'none'
 
   constructor(gift: GiftRecord, deps: RoomDeps, snapshot?: RoomSnapshot | null) {
     this.gift = gift
@@ -65,6 +66,9 @@ export class Room {
       for (const id of snapshot.peeled) this.addTile(id)
       this.damage = snapshot.damage
       this.hits = snapshot.hits
+      // A clip that arrived stays arrived. One that was only on its way when the room was put away is
+      // not known to be: the recipient's page says so again when it comes back, if it still is.
+      if (snapshot.clip === 'sent') this.clip = 'sent'
     }
     if (gift.status === 'opened') this.phase = 'opened'
     this.lastTickAt = deps.now()
@@ -120,6 +124,12 @@ export class Room {
     this.heldSince = null
     for (const r of ['giver', 'recipient'] as const) {
       if (this.seats[r].clientId === clientId) this.seats[r].connected = false
+    }
+    // Whoever was sending the clip has gone: the giver is not left waiting for it. (A page that only
+    // lost its line for a moment says "sending" again when it is back.)
+    if (this.clip === 'sending' && this.seats.recipient.clientId === clientId) {
+      this.clip = 'none'
+      this.dirty = true
     }
     return [this.stateMsg()]
   }
@@ -192,9 +202,32 @@ export class Room {
         this.advance(out)
         return out
       }
+      case 'clip': {
+        // Only the one whose reaction it is, only once the gift is open, and never in a demo (nothing is uploaded there).
+        if (role !== 'recipient' || this.gift.demo || (this.phase !== 'reveal' && this.phase !== 'opened')) return out
+        // "Sent" is not a client's to say: the room hears it from the upload itself (`clipArrived`).
+        if (msg.state !== 'none' && msg.state !== 'sending') return out
+        // There is one reaction per gift: once it has arrived, that is how it stays.
+        if (this.clip === 'sent' || this.clip === msg.state) return out
+        this.clip = msg.state
+        this.dirty = true
+        out.push(this.stateMsg())
+        return out
+      }
       default:
         return out // hello, revealed: nothing to do
     }
+  }
+
+  /**
+   * The reaction clip is stored (the API says so, or the store did when the room was loaded): from
+   * now on the room says `sent`, whatever the recipient's page went on to do. Nothing in a demo.
+   */
+  clipArrived(): Outgoing[] {
+    if (this.gift.demo || this.clip === 'sent') return []
+    this.clip = 'sent'
+    this.dirty = true
+    return [this.stateMsg()]
   }
 
   tick(): Outgoing[] {
@@ -215,11 +248,12 @@ export class Room {
       peeled: [...this.peeled],
       pinata: { damage: this.damage, hits: this.hits, hp: PINATA_HP, burstSeed: hashString(this.gift.id) },
       bot: this.bot,
+      clip: this.clip,
     }
   }
 
   snapshot(): RoomSnapshot {
-    return { phase: this.phase, peeled: [...this.peeled], damage: this.damage, hits: this.hits, updatedAt: this.deps.now() }
+    return { phase: this.phase, peeled: [...this.peeled], damage: this.damage, hits: this.hits, updatedAt: this.deps.now(), clip: this.clip }
   }
 
   // --- internals ---

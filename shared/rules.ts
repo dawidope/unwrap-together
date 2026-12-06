@@ -39,3 +39,10 @@ export function clampUnit(n: number): number {
 export function damageFor(hit: boolean, power: number): number {
   return hit ? 1 + Math.round(2 * clamp01(power)) : 0
 }
+
+/** The reaction clip: at most this many frames (10 a second for 3 seconds)… */
+export const MAX_REACTION_FRAMES = 30
+/** …each a JPEG data URL of at most this many characters… */
+export const MAX_REACTION_FRAME_CHARS = 120_000
+/** …and the whole upload (the frames and the JSON round them) at most this many bytes: about 3.6 MB. */
+export const MAX_REACTION_BODY_BYTES = MAX_REACTION_FRAMES * MAX_REACTION_FRAME_CHARS + 1024

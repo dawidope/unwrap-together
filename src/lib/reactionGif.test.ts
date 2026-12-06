@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodeGif, quantize, type RgbaFrame } from './gif'
 import { CLIP_FRAME_MS, CLIP_HOLD_MS } from './clipTiming'
-import { clipDelays, encodeAside, gifFromFrames } from './reactionGif'
+import { clipDelays, encodeAside, gifFromFrames, gifSize } from './reactionGif'
 
 // ── A small GIF reader, to check what the encoder wrote ──
 
@@ -136,18 +136,18 @@ const clipFrame = (i: number) => {
 const colourOf = (gif: Gif, k: number) => [gif.palette[k * 3], gif.palette[k * 3 + 1], gif.palette[k * 3 + 2]]
 
 describe('clipDelays', () => {
-  it('times the GIF as the page plays the clip: 125 ms a frame on average, the last held 1 s', () => {
-    expect(CLIP_FRAME_MS).toBe(125)
+  it('times the GIF as the page plays the clip: 100 ms a frame, the last held 1 s', () => {
+    expect(CLIP_FRAME_MS).toBe(100)
     expect(CLIP_HOLD_MS).toBe(1000)
-    const d = clipDelays(24)
-    expect(d).toHaveLength(24)
+    const d = clipDelays(30)
+    expect(d).toHaveLength(30)
     expect(d.at(-1)).toBe(1000)
-    for (const ms of d.slice(0, -1)) expect([120, 130]).toContain(ms)
-    // No drift: every frame ends within 5 ms of where 125 ms steps end it.
+    // No drift: every frame ends within 5 ms of where the page's steps end it.
     let t = 0
     d.slice(0, -1).forEach((ms, i) => {
       t += ms
-      expect(Math.abs(t - (i + 1) * 125)).toBeLessThanOrEqual(5)
+      expect(ms % 10).toBe(0)
+      expect(Math.abs(t - (i + 1) * CLIP_FRAME_MS)).toBeLessThanOrEqual(5)
     })
     expect(clipDelays(1)).toEqual([1000])
     expect(clipDelays(0)).toEqual([])
@@ -288,5 +288,14 @@ describe('encodeAside', () => {
   it('rejects, rather than hanging, when the frames cannot be encoded anywhere', async () => {
     fakeWorker((w) => w.onmessage?.({ data: null }))
     await expect(encodeAside([frame(2, 2, () => [0, 0, 0]), frame(3, 2, () => [0, 0, 0])], [100, 100])).rejects.toThrow('same size')
+  })
+})
+
+describe('gifSize', () => {
+  it('keeps a small clip as it is and scales a 480 px one down to 360 wide, in proportion', () => {
+    expect(gifSize(320, 240)).toEqual({ width: 320, height: 240 })
+    expect(gifSize(360, 270)).toEqual({ width: 360, height: 270 })
+    expect(gifSize(480, 360)).toEqual({ width: 360, height: 270 })
+    expect(gifSize(480, 640)).toEqual({ width: 360, height: 480 })
   })
 })

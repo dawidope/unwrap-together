@@ -12,6 +12,8 @@ export interface Store {
   getSnapshot(id: string): Promise<RoomSnapshot | null>
   putReaction(id: string, frames: string[]): Promise<boolean> // false if one already exists
   getReaction(id: string): Promise<string[] | null>
+  /** Whether a reaction is stored, without reading it. */
+  hasReaction(id: string): Promise<boolean>
   ping(): Promise<boolean>
 }
 
@@ -43,6 +45,7 @@ export class MemoryStore implements Store {
     return true
   }
   async getReaction(id: string) { return this.reactions.get(id) ?? null }
+  async hasReaction(id: string) { return this.reactions.has(id) }
   async ping() { return true }
 }
 
@@ -81,6 +84,9 @@ export class BlobsStore implements Store {
   }
   async getReaction(id: string) {
     return ((await this.reactions.get(id, { type: 'json' })) as string[] | null) ?? null
+  }
+  async hasReaction(id: string) {
+    return (await this.reactions.getMetadata(id)) !== null
   }
   async ping() {
     const v = String(Date.now())

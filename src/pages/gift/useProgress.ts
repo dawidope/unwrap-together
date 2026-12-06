@@ -3,6 +3,7 @@ import type { Role, RoomState } from '../../../shared/protocol'
 import { getReaction } from '../../lib/api'
 import { roomEvents } from '../../net/events'
 import { useLive } from './liveStore'
+import { watchClip } from './giverClip'
 import { createPullNotes } from './pullNotes'
 
 /** How broken the star is: the room's count when we joined, then every hit as it lands. */
@@ -64,39 +65,34 @@ export function useBoxProgress(room: RoomState, you: Role) {
   return { pulled, peeledMore }
 }
 
-const CLIP_EVERY_MS = 5000
-const CLIP_TRIES = 40
-
 /**
  * The recipient's reaction clip, for the giver. It may arrive minutes after
  * the gift has opened (the recipient decides), so this keeps asking for a
- * while. Null until there is one.
+ * while; when the room says it has arrived (`sent`), it is asked for at once.
+ * `clip` is null until there is one; `gaveUp` once it has asked as often as
+ * it will without getting one (until the room says `sent` again).
  */
-export function useGiverClip(giftId: string, giverKey: string | undefined, active: boolean): string[] | null {
+export function useGiverClip(giftId: string, giverKey: string | undefined, active: boolean, sent = false): { clip: string[] | null; gaveUp: boolean } {
   const [clip, setClip] = useState<string[] | null>(null)
+  const [gaveUp, setGaveUp] = useState(false)
+  const watch = useRef<ReturnType<typeof watchClip>>(null)
 
   useEffect(() => {
     if (!active || !giverKey) return
-    let live = true
-    let tries = 0
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const ask = async () => {
-      tries++
-      try {
-        const frames = await getReaction(giftId, giverKey)
-        if (!live) return
-        if (frames && frames.length > 0) return setClip(frames)
-      } catch {
-        // Not ours to see, or the network blinked: asking again will not hurt.
-      }
-      if (live && tries < CLIP_TRIES) timer = setTimeout(() => void ask(), CLIP_EVERY_MS)
-    }
-    void ask()
+    setGaveUp(false)
+    const w = watchClip({ ask: () => getReaction(giftId, giverKey), onClip: setClip, onGiveUp: () => setGaveUp(true) })
+    watch.current = w
     return () => {
-      live = false
-      clearTimeout(timer)
+      w.stop()
+      if (watch.current === w) watch.current = null
     }
   }, [giftId, giverKey, active])
 
-  return clip
+  useEffect(() => {
+    if (!sent || !watch.current) return
+    setGaveUp(false)
+    watch.current.nudge()
+  }, [sent])
+
+  return { clip, gaveUp }
 }

@@ -16,7 +16,15 @@ export interface RoomState {
   peeled: number[]                                 // tile ids, box mode
   pinata: { damage: number; hits: number; hp: number; burstSeed: number }
   bot: boolean                                     // demo elf holds the giver seat
+  /**
+   * The recipient's reaction clip, as far as the room is told: on its way to the giver, or there.
+   * Recording it, deciding about it and deleting it never leave the recipient's device, so `none`
+   * is all of those. Left out by a server that does not know of it.
+   */
+  clip?: ClipState
 }
+
+export type ClipState = 'none' | 'sending' | 'sent'
 
 /**
  * WebRTC signalling between the two seats. The room only passes these on, from one seat holder to
@@ -54,6 +62,9 @@ export type ClientMsg =
   | { t: 'react'; emoji: string }
   | { t: 'revealed' }                              // client finished reveal animation
   | { t: 'rtc'; data: RtcSignal }                  // WebRTC signalling, relayed to the other seat only
+  // Recipient only, once the gift is open: the reaction clip is on its way to the giver, or (`none`)
+  // the sending failed. That it has arrived (`sent`) is the server's to say, when the upload is stored.
+  | { t: 'clip'; state: 'sending' | 'none' }
 
 export type ServerMsg =
   /** `giverElsewhere`: this visit had the giver's key, but another tab holds the giver's seat right now. */

@@ -292,7 +292,7 @@ describe('Room', () => {
     expect(s.phase).toBe('open')
     expect(s.peeled).toEqual([1, 2])
     expect(s.pinata).toMatchObject({ damage: 5, hits: 2, hp: 30 })
-    expect(room.snapshot()).toEqual({ phase: 'open', peeled: [1, 2], damage: 5, hits: 2, updatedAt: 0 })
+    expect(room.snapshot()).toEqual({ phase: 'open', peeled: [1, 2], damage: 5, hits: 2, updatedAt: 0, clip: 'none' })
     expect(room.dirty).toBe(false)
   })
 
@@ -313,5 +313,151 @@ describe('Room', () => {
     expect(room.state().seats.giver).toBe(true)
     room.setBot(false)
     expect(room.state().seats.giver).toBe(false)
+  })
+
+  describe('the reaction clip, as far as the room is told', () => {
+    /** A box gift opened by both, the room at the reveal. */
+    function opened(over: Partial<GiftRecord> = {}) {
+      const s = toOpen(over)
+      s.room.handle('R', { t: 'peel', tiles: Array.from({ length: TILE_COUNT }, (_, i) => i) })
+      expect(s.room.state().phase).toBe('reveal')
+      s.room.dirty = false
+      return s
+    }
+    const states = (out: Outgoing[]) => out.filter((o) => o.msg.t === 'state')
+
+    it('starts as none; the recipient says sending, the upload itself says sent: each is broadcast to everyone', () => {
+      const { room } = opened()
+      expect(room.state().clip).toBe('none')
+      const a = room.handle('R', { t: 'clip', state: 'sending' })
+      expect(states(a)).toHaveLength(1)
+      expect(a[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'sending' } } })
+      expect(room.dirty).toBe(true)
+      const b = room.clipArrived()
+      expect(b).toHaveLength(1)
+      expect(b[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'sent' } } })
+      expect(room.state().clip).toBe('sent')
+      expect(room.clipArrived()).toEqual([]) // said once
+    })
+
+    it('"sent" is not a client\'s to say, not even the recipient\'s', () => {
+      const { room } = opened()
+      expect(room.handle('R', { t: 'clip', state: 'sent' } as never)).toEqual([])
+      room.handle('R', { t: 'clip', state: 'sending' })
+      expect(room.handle('R', { t: 'clip', state: 'sent' } as never)).toEqual([])
+      expect(room.state().clip).toBe('sending')
+    })
+
+    it('a clip that arrives after the recipient has gone (or with nothing said before) is still said', () => {
+      const { room } = opened()
+      room.handle('R', { t: 'clip', state: 'sending' })
+      room.leave('R')
+      expect(room.state().clip).toBe('none')
+      expect(room.clipArrived()[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'sent' } } })
+      expect(room.dirty).toBe(true)
+      const quiet = opened()
+      expect(quiet.room.clipArrived()).toHaveLength(1)
+      // Never in a demo.
+      expect(setup({ demo: true }).room.clipArrived()).toEqual([])
+    })
+
+    it('takes it from the recipient seat only', () => {
+      const { room } = opened()
+      room.join('S', false) // a later guest only watches
+      expect(room.roleOf('S')).toBe('spectator')
+      expect(room.handle('G', { t: 'clip', state: 'sending' })).toEqual([])
+      expect(room.handle('S', { t: 'clip', state: 'none' })).toEqual([])
+      expect(room.handle('nobody', { t: 'clip', state: 'sending' })).toEqual([])
+      expect(room.state().clip).toBe('none')
+      expect(room.dirty).toBe(false)
+    })
+
+    it('takes valid states only', () => {
+      const { room } = opened()
+      for (const state of ['recording', 'deleted', 'sent', '', null, 1, undefined, { a: 1 }]) {
+        expect(room.handle('R', { t: 'clip', state } as never)).toEqual([])
+      }
+      expect(room.state().clip).toBe('none')
+    })
+
+    it('takes it only once the gift is open', () => {
+      const lobby = setup()
+      lobby.room.join('R', false)
+      expect(lobby.room.handle('R', { t: 'clip', state: 'sending' })).toEqual([])
+      const open = toOpen({})
+      expect(open.room.handle('R', { t: 'clip', state: 'sending' })).toEqual([])
+      expect(open.room.state().clip).toBe('none')
+      // A revisit of an opened gift: the recipient may still send it.
+      const later = setup({ status: 'opened', openedAt: '2026-12-05T01:00:00.000Z' })
+      lobby.room.leave('R')
+      later.room.join('R', false)
+      expect(states(later.room.handle('R', { t: 'clip', state: 'sending' }))).toHaveLength(1)
+    })
+
+    it('a failed send goes back to none; once sent, it stays sent', () => {
+      const { room } = opened()
+      room.handle('R', { t: 'clip', state: 'sending' })
+      expect(room.handle('R', { t: 'clip', state: 'none' })[0]).toMatchObject({ msg: { state: { clip: 'none' } } })
+      room.handle('R', { t: 'clip', state: 'sending' })
+      room.clipArrived()
+      expect(room.handle('R', { t: 'clip', state: 'none' })).toEqual([])
+      expect(room.handle('R', { t: 'clip', state: 'sending' })).toEqual([])
+      expect(room.state().clip).toBe('sent')
+    })
+
+    it('says nothing twice', () => {
+      const { room } = opened()
+      expect(room.handle('R', { t: 'clip', state: 'none' })).toEqual([])
+      room.handle('R', { t: 'clip', state: 'sending' })
+      expect(room.handle('R', { t: 'clip', state: 'sending' })).toEqual([])
+    })
+
+    it('a recipient who leaves in mid-send does not leave the giver waiting', () => {
+      const { room } = opened()
+      room.handle('R', { t: 'clip', state: 'sending' })
+      const out = room.leave('R')
+      expect(out[0]).toMatchObject({ to: 'all', msg: { t: 'state', state: { clip: 'none' } } })
+      // …but the giver leaving changes nothing, and a clip that arrived stays.
+      room.join('R', false)
+      room.handle('R', { t: 'clip', state: 'sending' })
+      room.leave('G')
+      expect(room.state().clip).toBe('sending')
+      room.clipArrived()
+      room.leave('R')
+      expect(room.state().clip).toBe('sent')
+    })
+
+    it('is never said in a demo: nothing is uploaded there', () => {
+      const { room } = setup({ demo: true })
+      room.setBot(true)
+      room.join('R', false)
+      for (const t of [0, 250, 500]) {
+        room.handle('bot', { t: 'pull', amount: 1 })
+        room.handle('R', { t: 'pull', amount: 1 })
+      }
+      room.handle('R', { t: 'peel', tiles: Array.from({ length: TILE_COUNT }, (_, i) => i) })
+      expect(room.handle('R', { t: 'clip', state: 'sending' })).toEqual([])
+      expect(room.state().clip).toBe('none')
+    })
+
+    it('is in the snapshot, and a room restored from it still knows the clip arrived', () => {
+      const { room } = opened()
+      room.handle('R', { t: 'clip', state: 'sending' })
+      room.clipArrived()
+      const snap = room.snapshot()
+      expect(snap.clip).toBe('sent')
+      const again = setup({}, snap).room
+      expect(again.state().clip).toBe('sent')
+      // A giver who arrives later is welcomed with it.
+      expect(again.join('G', true).out[0]).toMatchObject({ to: 'self', msg: { t: 'welcome', state: { clip: 'sent' } } })
+    })
+
+    it('a snapshot taken in mid-send restores as none (nobody is sending any more), an old one without it too', () => {
+      const { room } = opened()
+      room.handle('R', { t: 'clip', state: 'sending' })
+      expect(room.snapshot().clip).toBe('sending')
+      expect(setup({}, room.snapshot()).room.state().clip).toBe('none')
+      expect(setup({}, { phase: 'opened', peeled: [], damage: 0, hits: 0, updatedAt: 0 }).room.state().clip).toBe('none')
+    })
   })
 })

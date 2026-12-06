@@ -1,5 +1,6 @@
 import { GIFT_ID_RE, newGiftId, newGiverKey, sha256Hex } from '../shared/ids.ts'
 import type { LookId, Mode } from '../shared/protocol.ts'
+import { MAX_REACTION_BODY_BYTES, MAX_REACTION_FRAMES, MAX_REACTION_FRAME_CHARS } from '../shared/rules.ts'
 import { toPublic, type GiftRecord } from './gift.ts'
 import type { RateLimiter } from './ratelimit.ts'
 import type { Store } from './store.ts'
@@ -10,6 +11,8 @@ export interface ApiDeps {
   limiter: RateLimiter
   /** Demo gifts count apart, and far more generously: a room of judges may share one address. */
   demoLimiter: RateLimiter
+  /** A reaction clip for this gift is in the store (just stored, or found there already): the gift's room is told. */
+  onReaction?(id: string): void | Promise<void>
 }
 
 export const MAX_PHOTO_BYTES = 2.5 * 1024 * 1024
@@ -81,17 +84,49 @@ async function postDemo(req: Request, url: URL, deps: ApiDeps) {
   )
 }
 
+/**
+ * The request's body as text, read no further than `max` bytes: null once it is longer than that
+ * (whatever its content-length says, or does not say).
+ */
+async function textUpTo(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') ?? 0) > max) return null
+  if (!req.body) return ''
+  const reader = req.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) {
+      void reader.cancel().catch(() => undefined)
+      return null
+    }
+    chunks.push(value)
+  }
+  const all = new Uint8Array(size)
+  let at = 0
+  for (const c of chunks) { all.set(c, at); at += c.byteLength }
+  return new TextDecoder().decode(all)
+}
+
 async function postReaction(req: Request, id: string, deps: ApiDeps) {
   const gift = await deps.store.getGift(id)
   if (!gift) return err('Gift not found', 404)
   if (gift.status !== 'opened') return err('The gift has not been opened yet.', 403)
+  let text: string | null
+  try { text = await textUpTo(req, MAX_REACTION_BODY_BYTES) } catch { return err('Could not read the clip.') }
+  if (text === null) return err('The clip is too big.', 413)
   let body: unknown
-  try { body = await req.json() } catch { return err('Expected JSON.') }
+  try { body = JSON.parse(text) } catch { return err('Expected JSON.') }
   const frames = (body as { frames?: unknown } | null)?.frames
-  if (!Array.isArray(frames) || frames.length < 1 || frames.length > 30) return err('Send 1 to 30 frames.')
-  if (!frames.every((f) => typeof f === 'string' && f.startsWith(FRAME_PREFIX) && f.length <= 60_000)) return err('Frames must be JPEG data URLs of at most 60000 characters.')
-  if (!(await deps.store.putReaction(id, frames as string[]))) return err('A reaction already exists.', 409)
-  return json({ ok: true }, 201)
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > MAX_REACTION_FRAMES) return err(`Send 1 to ${MAX_REACTION_FRAMES} frames.`)
+  if (!frames.every((f) => typeof f === 'string' && f.startsWith(FRAME_PREFIX) && f.length <= MAX_REACTION_FRAME_CHARS)) return err(`Frames must be JPEG data URLs of at most ${MAX_REACTION_FRAME_CHARS} characters.`)
+  const stored = await deps.store.putReaction(id, frames as string[])
+  // Either way there is a clip in the store now. The room hears it from here, not from the page that
+  // sent it: that page may be gone before it could say so.
+  try { await deps.onReaction?.(id) } catch { /* the room finds it in the store when it is next loaded */ }
+  return stored ? json({ ok: true }, 201) : err('A reaction already exists.', 409)
 }
 
 async function getReaction(url: URL, id: string, deps: ApiDeps) {

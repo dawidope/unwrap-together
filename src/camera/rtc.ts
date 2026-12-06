@@ -38,10 +38,12 @@ export class Peer {
   private makingOffer = false
   private closed = false
   private chain: Promise<unknown> = Promise.resolve()
+  private readonly maxBitrate: number | undefined
 
-  constructor(o: { polite: boolean; send(s: RtcSignal): void; config: RTCConfiguration; onChange(): void }) {
+  constructor(o: { polite: boolean; send(s: RtcSignal): void; config: RTCConfiguration; onChange(): void; maxBitrate?: number }) {
     this.polite = o.polite
     this.say = o.send
+    this.maxBitrate = o.maxBitrate
     const pc = new RTCPeerConnection(o.config)
     this.pc = pc
     pc.onnegotiationneeded = () => void this.offer()
@@ -58,7 +60,11 @@ export class Peer {
       o.onChange()
     }
     // A direction change shows up in the transceivers only once negotiated: look again when it is.
-    pc.onsignalingstatechange = o.onChange
+    // A sender's encodings may only be set for sure once negotiated, too: cap the picture then.
+    pc.onsignalingstatechange = () => {
+      if (pc.signalingState === 'stable') void this.cap()
+      o.onChange()
+    }
   }
 
   /** What this side sends: the tracks of `stream`, or nothing. Reuses the transceivers it already has. */
@@ -199,6 +205,24 @@ export class Peer {
         else if (tx.direction === 'sendonly') tx.direction = 'inactive'
       }
     }
+    await this.cap()
+  }
+
+  /** The bitrate cap on this side's picture (a low-tier phone), where the browser lets it be set. */
+  private async cap(): Promise<void> {
+    const max = this.maxBitrate
+    if (!max || this.closed) return
+    for (const sender of this.pc.getSenders()) {
+      if (sender.track?.kind !== 'video') continue
+      try {
+        const p = sender.getParameters()
+        if (!p.encodings?.length || p.encodings[0].maxBitrate === max) continue
+        p.encodings[0].maxBitrate = max
+        await sender.setParameters(p)
+      } catch {
+        /* not settable yet (before negotiation, in some browsers): tried again once it settles */
+      }
+    }
   }
 }
 
@@ -246,13 +270,15 @@ export class CallLink {
   private silentSince: number | null = null
   private silentTimer: ReturnType<typeof setTimeout> | undefined
   private unanswered = false
+  private readonly maxBitrate: number | undefined
   /** The other side's candidates since its last offer: a connection made fresh to answer that offer gets them too. */
   private sinceOffer: RtcSignal[] = []
 
-  constructor(o: { role: SeatRole; send(s: RtcSignal): void; blocked?: boolean; onView(v: CallView): void }) {
+  constructor(o: { role: SeatRole; send(s: RtcSignal): void; blocked?: boolean; maxBitrate?: number; onView(v: CallView): void }) {
     this.polite = isPolite(o.role)
     this.send = o.send
     this.config = iceConfig(!!o.blocked)
+    this.maxBitrate = o.maxBitrate
     this.onView = o.onView
   }
 
@@ -344,7 +370,7 @@ export class CallLink {
     clearTimeout(this.startTimer)
     this.startTimer = undefined
     this.peer?.close()
-    const peer: Peer = new Peer({ polite: this.polite, send: this.send, config: this.config, onChange: () => this.onPeer(peer) })
+    const peer: Peer = new Peer({ polite: this.polite, send: this.send, config: this.config, maxBitrate: this.maxBitrate, onChange: () => this.onPeer(peer) })
     this.peer = peer
     if (answering) peer.prime(this.local)
     else void peer.setLocal(this.local)

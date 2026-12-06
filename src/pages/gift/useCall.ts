@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Role } from '../../../shared/protocol'
 import { sendFlipbook } from '../../camera/flipbook'
-import { alreadyAllowed, openCameraAndMic, playingVideo, type MediaFailure } from '../../camera/media'
+import { alreadyAllowed, callProfile, openCameraAndMic, playingVideo, type MediaFailure } from '../../camera/media'
 import { CallLink, type CallView } from '../../camera/rtc'
 import { takeSignals } from '../../camera/signals'
 import { FALLBACK_FPS, shouldStopMedia, type SeatRole } from '../../camera/rtcLogic'
 import { roomEvents } from '../../net/events'
+import { getQualityTier } from '../../scene/quality'
 import { useLive } from './liveStore'
 import type { RoomLine } from './useGiftRoom'
 
@@ -45,6 +46,8 @@ export interface Call {
   unlockAudio(): void
   /** This device's camera, playing in a detached video: the source of the reaction clip. Null while off. */
   video: HTMLVideoElement | null
+  /** Width of the reaction clip's frames on this device (smaller on a low-tier phone). */
+  reactionWidth: number
 }
 
 /**
@@ -65,8 +68,12 @@ export function useCall(o: {
   here: boolean
   /** The room's socket is up. */
   online: boolean
+  /** A demo gift: the mic starts muted (a judge's phone and laptop side by side would howl). */
+  demo: boolean
 }): Call {
   const { line } = o
+  // Decided once per visit: what to ask of the camera and mic on this device, for this gift.
+  const [profile] = useState(() => callProfile(getQualityTier(), o.demo))
   const seatNow = o.you === 'giver' || o.you === 'recipient' ? o.you : null
   // The seat the call works with. It follows the room only while connected, so whatever the page
   // holds during a reconnect is never taken for losing the seat (see the effect further down).
@@ -154,7 +161,7 @@ export function useCall(o: {
       remember(next)
       if (!next) return
       setFailure(null)
-      void openCameraAndMic().then((r) => {
+      void openCameraAndMic(profile).then((r) => {
         // Turned off, or the page left, while the browser was still asking.
         if (mine !== ask.current) {
           if ('stream' in r) r.stream.getTracks().forEach((t) => t.stop())
@@ -178,13 +185,15 @@ export function useCall(o: {
             }
           })
         }
-        setMicOn(true)
+        // In the demo the mic starts muted; its button on your own window unmutes it.
+        for (const t of s.getAudioTracks()) t.enabled = profile.micOn
+        setMicOn(profile.micOn)
         setStream(s)
         setVideo(s.getVideoTracks().length > 0 ? playingVideo(s) : null)
         useLive.setState({ local: s })
       })
     },
-    [stopLocal, unlockAudio],
+    [stopLocal, unlockAudio, profile],
   )
 
   const toggleMic = useCallback(() => {
@@ -253,7 +262,7 @@ export function useCall(o: {
   const callable = seat !== null && o.live
   useEffect(() => {
     if (!seat || !o.live) return
-    const l = new CallLink({ role: seat, send: (data) => line.send({ t: 'rtc', data }), blocked: rtcOff(), onView: show })
+    const l = new CallLink({ role: seat, send: (data) => line.send({ t: 'rtc', data }), blocked: rtcOff(), maxBitrate: profile.maxBitrate, onView: show })
     link.current = l
     const off = takeSignals((data) => l.signal(data))
     return () => {
@@ -262,7 +271,7 @@ export function useCall(o: {
       if (link.current === l) link.current = null
       show({ link: 'idle', video: null, audio: null, unanswered: false })
     }
-  }, [seat, o.live, line, show])
+  }, [seat, o.live, line, show, profile])
 
   useEffect(() => {
     link.current?.update({ here: o.here && callable, local: stream })
@@ -309,5 +318,6 @@ export function useCall(o: {
     toggleMic,
     unlockAudio,
     video,
+    reactionWidth: profile.reactionWidth,
   }
 }

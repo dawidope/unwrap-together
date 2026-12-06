@@ -99,12 +99,13 @@ export function GiftLive(p: {
   }, [])
 
   // The call: only between the two seat holders, only while the gift is being opened live, never with the elf.
-  const call = useCall({ line, you, partner: partnerRole, live, here: live && partnerOnline && !elf, online: p.online })
+  const call = useCall({ line, you, partner: partnerRole, live, here: live && partnerOnline && !elf, online: p.online, demo: !!gift.demo })
   const clip = useReactionClip({
     enabled: live && you === 'recipient',
     video: call.video,
     opening: room.phase === 'open' || revealing,
     lit: beats.lit,
+    width: call.reactionWidth,
   })
   // A demo's reaction never leaves the recipient's device, so there is no clip to ask for.
   const giverClip = useGiverClip(gift.id, p.giverKey, !demo && you === 'giver' && (!live || beats.done))

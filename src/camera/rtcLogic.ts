@@ -143,6 +143,38 @@ export function peerState(pc: { connectionState?: string; iceConnectionState?: s
   }
 }
 
+/*
+ * On the flipbook, the picture and the voice share one socket, first in, first out: every byte of
+ * picture still waiting ahead of a voice chunk delays it, and the listener's jitter buffer cannot take
+ * that delay back out. So while the voice is sent, the picture gives way first and by far.
+ */
+/** Without the voice: more than this waiting in the socket, the line is not keeping up; the flipbook skips a frame (and sends smaller ones). */
+export const FLIPBOOK_HOLD_BYTES = 48_000
+/**
+ * With the voice: a frame goes only once the line has caught up (no more than this waiting, about
+ * three chunks of voice), so no standing queue of pictures builds up ahead of the voice; on a weak
+ * uplink the flipbook slows down to what the line has left over, and its frames shrink.
+ */
+export const FLIPBOOK_CLEAR_WITH_VOICE = 2_000
+/**
+ * ...and only if, with what is already waiting, it stays under this: the voice's own limit is never
+ * reached on a picture's account (it leaves room for a couple of chunks below VOICE_BACKLOG_BYTES).
+ */
+export const FLIPBOOK_ROOM_WITH_VOICE = 14_000
+/** More than this waiting in the socket, a voice chunk is dropped rather than queued: late speech is worse than a gap. */
+export const VOICE_BACKLOG_BYTES = 16_000
+
+/** Whether the flipbook may put a frame of `frameBytes` in now, with `buffered` bytes waiting and the voice sent or not. */
+export function flipbookMaySend(buffered: number, frameBytes: number, voice: boolean): boolean {
+  if (!voice) return buffered <= FLIPBOOK_HOLD_BYTES
+  return buffered <= FLIPBOOK_CLEAR_WITH_VOICE && buffered + frameBytes <= FLIPBOOK_ROOM_WITH_VOICE
+}
+
+/** Whether a voice chunk may go now, with `buffered` bytes waiting in the socket. */
+export function voiceMaySend(buffered: number): boolean {
+  return buffered <= VOICE_BACKLOG_BYTES
+}
+
 /** Flipbook over the server: frames per second (under the room's 12) and the JPEG size each frame aims at. */
 export const FALLBACK_FPS = 10
 export const FALLBACK_TARGET_BYTES = 11_000

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FALLBACK_TARGET_BYTES, FLIPBOOK_CLEAR_WITH_VOICE, FLIPBOOK_HOLD_BYTES, FLIPBOOK_ROOM_WITH_VOICE, VOICE_BACKLOG_BYTES, flipbookMaySend, voiceMaySend,
   QUALITY_MAX, QUALITY_MIN, iceConfig, isPolite, isStale, liveRemote, nextLink, nextQuality, peerState,
   pickTransceiver, sdpSession, shouldStopMedia, type Link, type TransceiverLike,
 } from './rtcLogic'
@@ -106,6 +107,47 @@ describe('flipbook quality', () => {
     expect(nextQuality(0.6, 10_000, { target: 10_000 })).toBe(0.6)
     expect(nextQuality(QUALITY_MIN, 50_000)).toBe(QUALITY_MIN)
     expect(nextQuality(QUALITY_MAX, 10)).toBe(QUALITY_MAX)
+  })
+})
+
+describe('the picture and the voice on one socket', () => {
+  /** A voice chunk on the wire: the mark and 640 μ-law bytes. */
+  const CHUNK = 641
+
+  it('without the voice, the flipbook holds back only past 48 KB waiting, as before', () => {
+    expect(FLIPBOOK_HOLD_BYTES).toBe(48_000)
+    expect(flipbookMaySend(0, FALLBACK_TARGET_BYTES, false)).toBe(true)
+    expect(flipbookMaySend(48_000, 60_000, false)).toBe(true)
+    expect(flipbookMaySend(48_001, 1, false)).toBe(false)
+  })
+
+  it('with the voice, a frame goes only once the line has caught up, and only if it fits under 14 KB', () => {
+    expect(FLIPBOOK_CLEAR_WITH_VOICE).toBe(2_000)
+    expect(flipbookMaySend(0, FALLBACK_TARGET_BYTES, true)).toBe(true)
+    expect(flipbookMaySend(2_000, 11_000, true)).toBe(true)
+    // A frame still on its way (or more than ~3 voice chunks) waiting: the next one waits, so pictures never queue up ahead of the voice.
+    expect(flipbookMaySend(2_001, 1_000, true)).toBe(false)
+    expect(flipbookMaySend(12_000, 1_000, true)).toBe(false) // far below the 48 KB of before
+    expect(flipbookMaySend(0, FLIPBOOK_ROOM_WITH_VOICE + 1, true)).toBe(false) // too big a frame waits for a smaller one
+    expect(flipbookMaySend(1_500, 12_500, true)).toBe(true)
+    expect(flipbookMaySend(1_500, 12_501, true)).toBe(false)
+  })
+
+  it('a voice chunk is dropped past ~16 KB waiting (stale speech is worse than a gap)', () => {
+    expect(VOICE_BACKLOG_BYTES).toBe(16_000)
+    expect(voiceMaySend(0)).toBe(true)
+    expect(voiceMaySend(16_000)).toBe(true)
+    expect(voiceMaySend(16_001)).toBe(false)
+  })
+
+  it('whatever the flipbook puts in beside the voice still leaves room for the next couple of chunks', () => {
+    for (let buffered = 0; buffered <= 20_000; buffered += 250) {
+      for (let frame = 1_000; frame <= 30_000; frame += 500) {
+        if (!flipbookMaySend(buffered, frame, true)) continue
+        expect(voiceMaySend(buffered + frame + CHUNK)).toBe(true)
+        expect(voiceMaySend(buffered + frame + 2 * CHUNK)).toBe(true)
+      }
+    }
   })
 })
 

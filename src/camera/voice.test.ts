@@ -1,20 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { DUCK_DB, Ducker, JitterBuffer, Level, Resampler, decodeUlaw, encodeUlawSample, ulawDecode, ulawEncode, voiceRelayPlan } from './voice'
+import {
+  DUCK_DB, DUCK_FLOOR, Ducker, JitterBuffer, Level, Resampler, decodeUlaw, encodeUlawSample, shouldDuck, ulawDecode, ulawEncode, voiceRelayPlan,
+} from './voice'
 
 const sine = (rate: number, hz: number, amp: number, seconds: number) =>
   Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate))
 
-/** `x` fed to `r` in chunks of `size`, joined. */
-function chunked(r: Resampler, x: Float32Array, size: number): Float32Array {
-  const parts: Float32Array[] = []
-  for (let i = 0; i < x.length; i += size) parts.push(r.process(x.subarray(i, i + size)))
-  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0))
-  let at = 0
-  for (const p of parts) {
-    out.set(p, at)
-    at += p.length
+/** `x` fed to `r` in chunks of `size` (the whole of it in one by default), what came out joined. */
+function chunked(r: Resampler, x: Float32Array, size = x.length): Float32Array {
+  const out: number[] = []
+  for (let i = 0; i < x.length; i += size) {
+    const n = r.process(x.subarray(i, i + size))
+    for (let k = 0; k < n; k++) out.push(r.out[k])
   }
-  return out
+  return Float32Array.from(out)
 }
 
 /** The amplitude of `hz` in `x` (a whole number of periods long), by one bin of a DFT. */
@@ -93,14 +92,34 @@ describe('Resampler', () => {
 
   it('cut into chunks or not, the output is the same', () => {
     const x = sine(48_000, 1_000, 0.4, 0.2)
-    const whole = new Resampler(48_000, 16_000).process(x)
+    const whole = chunked(new Resampler(48_000, 16_000), x)
     const parts = chunked(new Resampler(48_000, 16_000), x, 128)
     expect(parts.length).toBe(whole.length)
     for (let i = 0; i < whole.length; i++) expect(parts[i]).toBeCloseTo(whole[i], 5)
     const odd = chunked(new Resampler(16_000, 44_100), sine(16_000, 300, 0.4, 0.2), 640)
-    const oddWhole = new Resampler(16_000, 44_100).process(sine(16_000, 300, 0.4, 0.2))
+    const oddWhole = chunked(new Resampler(16_000, 44_100), sine(16_000, 300, 0.4, 0.2))
     expect(odd.length).toBe(oddWhole.length)
     for (let i = 0; i < odd.length; i++) expect(odd[i]).toBeCloseTo(oddWhole[i], 5)
+  })
+
+  it('allocates nothing in the steady state: the same output buffer, stretch after stretch', () => {
+    for (const [from, to, size] of [[48_000, 16_000, 128], [44_100, 16_000, 128], [16_000, 48_000, 640], [16_000, 44_100, 640]]) {
+      const r = new Resampler(from, to)
+      const x = sine(from, 440, 0.5, 2)
+      // One buffer, longer than a stretch, used over and over: the length to take is given, no view is made.
+      const buf = new Float32Array(size * 2).fill(9)
+      let total = 0
+      let out: Float32Array | null = null
+      for (let i = 0; i + size <= x.length; i += size) {
+        buf.set(x.subarray(i, i + size))
+        const n = r.process(buf, size)
+        out ??= r.out
+        expect(r.out).toBe(out)
+        for (let k = 0; k < n; k++) expect(Math.abs(r.out[k])).toBeLessThan(0.6) // never the 9s past `size`
+        total += n
+      }
+      expect(Math.abs(total - (x.length * to) / from)).toBeLessThanOrEqual(3)
+    }
   })
 
   it('keeps what 16 kHz cannot carry out (no aliasing), and copes with 44.1 kHz', () => {
@@ -198,13 +217,14 @@ describe('Ducker and Level', () => {
     return g
   }
 
-  it('goes down 18 dB fast while the other side is loud, and back up over ~300 ms', () => {
+  it('goes down 10 dB fast while ducking, and back up over ~300 ms', () => {
+    expect(DUCK_DB).toBe(-10)
     const d = new Ducker(RATE)
     expect(run(d, false, 100)).toBe(1)
     run(d, true, 5)
     expect(d.db).toBeCloseTo(DUCK_DB / 2, 0)
     expect(run(d, true, 10)).toBeCloseTo(10 ** (DUCK_DB / 20), 6)
-    expect(run(d, true, 1000)).toBeCloseTo(0.126, 3)
+    expect(run(d, true, 1000)).toBeCloseTo(0.316, 3)
     run(d, false, 150)
     expect(d.db).toBeCloseTo(DUCK_DB / 2, 0)
     expect(run(d, false, 151)).toBe(1)
@@ -215,6 +235,31 @@ describe('Ducker and Level', () => {
     expect(l.feed(Float32Array.from([0.1, -0.6, 0.2]))).toBeCloseTo(0.6, 6)
     expect(l.feed(new Float32Array(RATE * 0.15))).toBeCloseTo(0.6 / Math.E, 3)
     expect(l.feed(Float32Array.from([0.9]))).toBeCloseTo(0.9, 6)
+  })
+})
+
+describe('shouldDuck', () => {
+  it('the far end talking alone: duck', () => {
+    expect(shouldDuck(0.3, 0.01)).toBe(true)
+    expect(shouldDuck(0.12, 0)).toBe(true)
+    expect(shouldDuck(0.4, 0.15)).toBe(true)
+  })
+
+  it('both silent, or only noise coming in: no duck', () => {
+    expect(shouldDuck(0, 0)).toBe(false)
+    expect(shouldDuck(0.026, 0.005)).toBe(false) // the e2e log's "both at -18 dB" case: noise and tails
+    expect(shouldDuck(DUCK_FLOOR, 0)).toBe(false)
+    expect(shouldDuck(0.04, 0.003)).toBe(false)
+  })
+
+  it('this side talking, with its own voice coming back faintly (residual echo): no duck', () => {
+    expect(shouldDuck(0.08, 0.4)).toBe(false)
+    expect(shouldDuck(0.2, 0.3)).toBe(false)
+  })
+
+  it('both talking at once, about as loud: no duck (neither side is cut down)', () => {
+    expect(shouldDuck(0.3, 0.3)).toBe(false)
+    expect(shouldDuck(0.3, 0.16)).toBe(false)
   })
 })
 

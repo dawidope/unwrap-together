@@ -1,13 +1,7 @@
 import workletUrl from './voiceWorklet.ts?worker&url'
 import { roomEvents } from '../net/events'
 import type { RoomConnection } from '../net/socket'
-import type { SeatRole } from './rtcLogic'
-
-/**
- * More than this still waiting in the socket: the line is not keeping up, and a voice chunk queued
- * behind it would only come late. It is dropped instead (the flipbook gives way well before, at 48 KB).
- */
-const VOICE_BACKLOG_BYTES = 64_000
+import { voiceMaySend, type SeatRole } from './rtcLogic'
 
 /** Where the relayed voice stands, for the page: what it may say about the voice, and whether a tap is needed. */
 export interface RelayStatus {
@@ -28,7 +22,7 @@ export interface RelayStats {
   sending: boolean
   sentPerSec: number
   receivedPerSec: number
-  /** Chunks dropped since the start because the socket was backed up. */
+  /** Chunks dropped since the start because the socket was backed up (past VOICE_BACKLOG_BYTES). */
   skipped: number
   bufferedMs: number
   playing: boolean
@@ -37,7 +31,7 @@ export interface RelayStats {
   context: string
   /** The other side's voice, as loud as it plays here (peak, 0..1). */
   level: number
-  /** This side's mic, after the ducking, and the ducking now (dB). */
+  /** What this side's mic hears (before the ducking), and the ducking now (dB). */
   micLevel: number
   duckDb: number
 }
@@ -47,6 +41,8 @@ export interface VoiceRelay {
   setMic(stream: MediaStream | null): void
   /** Opens the audio context, from a tap. */
   resume(): void
+  /** This side's mic is being sent (on, not muted): the flipbook then leaves the line to it. */
+  sending(): boolean
   stats(): RelayStats
   stop(): void
 }
@@ -102,10 +98,12 @@ export function startVoiceRelay(o: {
     if (!stopped) o.onStatus({ ...status })
   }
 
+  // A shut context runs no worklet, so nothing goes out then either.
+  const sending = () => !stopped && !!capture && capture.track.enabled && capture.track.readyState === 'live' && ctx?.state === 'running'
   const stats = (): RelayStats => ({
     up: status.up,
     failed: status.failed,
-    sending: !!capture && capture.track.enabled && capture.track.readyState === 'live',
+    sending: sending(),
     sentPerSec: sent.rate(),
     receivedPerSec: received.rate(),
     skipped,
@@ -118,7 +116,7 @@ export function startVoiceRelay(o: {
   if (!ctx || !('audioWorklet' in ctx) || typeof AudioWorkletNode === 'undefined') {
     status.failed = true
     tell()
-    return { setMic() {}, resume() {}, stats, stop() { stopped = true } }
+    return { setMic() {}, resume() {}, sending: () => false, stats, stop() { stopped = true } }
   }
 
   const onState = () => {
@@ -137,7 +135,7 @@ export function startVoiceRelay(o: {
     // A shut context plays nothing: what came meanwhile would only pile up and come out late.
     if (!player || ctx.state !== 'running') return
     const copy = e.ulaw.slice()
-    player.port.postMessage(copy.buffer, [copy.buffer])
+    player.port.postMessage(copy, [copy.buffer])
   })
 
   function detachMic() {
@@ -146,7 +144,7 @@ export function startVoiceRelay(o: {
     if (!c) return
     c.track.removeEventListener('ended', c.ended)
     c.node.port.onmessage = null
-    c.node.port.postMessage({ t: 'stop' })
+    c.node.port.postMessage('stop')
     c.source.disconnect()
     c.node.disconnect()
     captured = { duckDb: 0, level: 0 }
@@ -165,17 +163,19 @@ export function startVoiceRelay(o: {
       })
       node.port.onmessage = (e: MessageEvent) => {
         const d: unknown = e.data
-        if (d instanceof ArrayBuffer) {
+        if (d instanceof Uint8Array) {
           // Muted (or gone): not a byte leaves, not even silence.
           if (stopped || !track.enabled || track.readyState !== 'live') return
-          if (o.line.buffered() > VOICE_BACKLOG_BYTES) {
+          // Behind a backed-up line it would only come late: a gap is better.
+          if (!voiceMaySend(o.line.buffered())) {
             skipped++
             return
           }
-          o.line.sendVoice(d)
+          // The message brought a copy of the whole chunk (its own 641-byte buffer); send that as it is.
+          o.line.sendVoice(d.byteOffset === 0 && d.byteLength === d.buffer.byteLength ? (d.buffer as ArrayBuffer) : d.slice().buffer)
           sent.hit()
-        } else if ((d as { t?: string } | null)?.t === 'capture') {
-          captured = d as typeof captured
+        } else if (d instanceof Float64Array) {
+          captured = { duckDb: d[0], level: d[1] }
         }
       }
       source.connect(node)
@@ -200,8 +200,8 @@ export function startVoiceRelay(o: {
         return
       }
       player.port.onmessage = (e: MessageEvent) => {
-        const d = e.data as { t?: string } | null
-        if (d?.t === 'playback') played = d as unknown as typeof played
+        const d: unknown = e.data
+        if (d instanceof Float64Array) played = { bufferedMs: d[0], playing: d[1] === 1, underruns: d[2], overflows: d[3], level: d[4] }
       }
       player.connect(ctx.destination)
       status.up = true
@@ -223,6 +223,7 @@ export function startVoiceRelay(o: {
     resume() {
       if (!stopped && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => undefined)
     },
+    sending,
     stats,
     stop() {
       if (stopped) return
@@ -234,7 +235,7 @@ export function startVoiceRelay(o: {
       player = null
       if (p) {
         p.port.onmessage = null
-        p.port.postMessage({ t: 'stop' })
+        p.port.postMessage('stop')
         p.disconnect()
       }
     },

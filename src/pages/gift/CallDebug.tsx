@@ -39,7 +39,7 @@ async function snapshot(): Promise<string[]> {
     out.push(`relay voice: ${state}, ctx ${r.context}${r.sending ? ', sending' : ', not sending'}`)
     out.push(`  chunks: sent ${r.sentPerSec}/s, received ${r.receivedPerSec}/s${r.skipped ? `, skipped ${r.skipped} (socket backed up)` : ''}`)
     out.push(`  buffer: ${Math.round(r.bufferedMs)} ms${r.playing ? ' playing' : ' filling'}, underruns ${r.underruns}, overflows ${r.overflows}`)
-    out.push(`  level in ${r.level.toFixed(3)}, mic out ${r.micLevel.toFixed(3)}, duck ${r.duckDb.toFixed(1)} dB`)
+    out.push(`  level in ${r.level.toFixed(3)}, mic ${r.micLevel.toFixed(3)}, duck ${r.duckDb.toFixed(1)} dB`)
   }
   const a = h.voice
   if (!a) out.push('voice player: none')

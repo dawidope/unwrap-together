@@ -319,7 +319,8 @@ export function useCall(o: {
   const fallback = useLive((s) => s.link === 'fallback')
   useEffect(() => {
     if (!fallback || !video || !o.here) return
-    const f = sendFlipbook(video, line, { fps: FALLBACK_FPS })
+    // While the voice goes through the room too, the picture leaves the line to it (see flipbookMaySend).
+    const f = sendFlipbook(video, line, { fps: FALLBACK_FPS, voice: () => relay.current?.sending() ?? false })
     return () => f.stop()
   }, [fallback, video, o.here, line])
 

@@ -25,6 +25,12 @@ export type World = {
   floor: number
   /** How well the floor holds a ribbon that lies on it, 0..1 (1 if left out). It may be changed between steps. */
   rough?: number
+  /**
+   * Half the width of the band the chains stand for (0 if left out: a thread). A flat band does not bend
+   * along its length, so one that runs along an edge of the box cannot sit astride it: it is moved on to
+   * one of the two faces, clear of the edge by this much.
+   */
+  band?: number
 }
 
 /**
@@ -236,6 +242,42 @@ function rub(prev: Float32Array, p: Float32Array, k: number, nx: number, ny: num
   prev[k + 2] += into * nz + sz * slide
 }
 
+/** The same curve as `smooth` in the scene: 0 below `from`, 1 above `to`. */
+function ramp(from: number, to: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Keeps a band that runs along an edge of the box off that edge. `a` and `b`
+ * are how far the point is past the two faces that meet in the edge (as
+ * `boxDistance` measures: 0 where the rounding starts), `inset` how far from
+ * the edge the band's middle must stay. Returns which to change (0: neither,
+ * 1: `a`, 2: `b`): the point goes along the face it is more on, away from the edge.
+ */
+function astride(a: number, b: number, inset: number, reach: number): number {
+  if (inset <= 0 || a > reach || b > reach || a <= -inset || b <= -inset) return 0
+  return a < b ? 1 : 2
+}
+
+/**
+ * How much a point is on its way over an edge of the box, 0..1: `a` and `b` are how far it is past the two
+ * faces that meet in the edge (as for `astride`). 1 where it is past both and in touch; fading out over two
+ * centimetres before either face ends, and over two more beyond `reach` from the box.
+ */
+function over(a: number, b: number, reach: number): number {
+  return ramp(-0.025, -0.005, Math.min(a, b)) * (1 - ramp(reach - 0.02, reach, Math.max(a, b)))
+}
+
+/**
+ * A correction by one of the band's rules. Only the point is moved, as by every other constraint here: its
+ * last place stays, so that where a rule and the ribbon's length hold each other the point's speed comes out
+ * as nothing. (Moving the last place along was tried: the two then never agree, and the point trembles.)
+ */
+function slide(p: Float32Array, at: number, by: number): void {
+  p[at] += by
+}
+
 /** The chains in their world. */
 export function createSim(chains: Chain[], world: World): Sim {
   let carry = 0
@@ -287,6 +329,7 @@ export function createSim(chains: Chain[], world: World): Sim {
     const last = c.pinEnd ? n - 2 : n - 1
     const { box, skin, floor } = world
     const grip = c.grip
+    const band = world.band ?? 0
     const rough = world.rough ?? 1
     {
       // Satin has some body: it resists bending a little, and does not fold back on itself at all.
@@ -368,6 +411,140 @@ export function createSim(chains: Chain[], world: World): Sim {
       if (c.pinEnd) tether(c, n - 1, -1, first, last)
       if (c.pinStart) tether(c, 0, 1, first, last)
 
+      // A band is not a thread. Where it runs along an edge of the box, in touch with it, its middle keeps
+      // half its width from the edge: the whole of it lies on one face.
+      if (band > 0) {
+        const inner = box.half - box.radius
+        const reach = box.radius + skin + 0.02
+        for (let i = first; i <= last; i++) {
+          const k = i * 3
+          const before = (i > 0 ? i - 1 : 0) * 3
+          const after = (i < n - 1 ? i + 1 : n - 1) * 3
+          const tx = p[after] - p[before]
+          const ty = p[after + 1] - p[before + 1]
+          const tz = p[after + 2] - p[before + 2]
+          const tl = Math.sqrt(tx * tx + ty * ty + tz * tz)
+          if (tl < 1e-9) continue
+          const qx = Math.abs(p[k]) - inner
+          const qy = p[k + 1] - (box.top - box.radius)
+          const qz = Math.abs(p[k + 2]) - inner
+          // Nor can it lie over a corner of the box, where three faces meet. Where it goes over an edge it does
+          // so clear of the corners at that edge's ends: it is slid along the edge, away from the nearer one.
+          // How much it is "going over" an edge fades in and out with where it is (no rule that is all at once
+          // on or off: such a rule and the ribbon's length would push a point to and fro for ever). At a corner
+          // itself the edge it is most on takes it.
+          const overZ = over(qx, qy, reach)
+          const overX = over(qz, qy, reach)
+          const overY = over(qx, qz, reach)
+          if (overZ > 0 && overZ >= overX && overZ >= overY) {
+            const past = Math.abs(p[k + 2]) - (inner - band)
+            if (past > 0) slide(p, k + 2, (p[k + 2] < 0 ? 1 : -1) * past * 0.5 * overZ)
+          } else if (overX > 0 && overX >= overY) {
+            const past = Math.abs(p[k]) - (inner - band)
+            if (past > 0) slide(p, k, (p[k] < 0 ? 1 : -1) * past * 0.5 * overX)
+          } else if (overY > 0) {
+            const past = p[k + 1] - (box.top - box.radius - band)
+            if (past > 0) slide(p, k + 1, -past * 0.5 * overY)
+          }
+          // And along an edge: the upright edges (below the top), then the edges of the top, along z and along x.
+          if (qy <= 0) {
+            const inset = band * ramp(0.8, 0.95, Math.abs(ty) / tl)
+            const which = astride(qx, qz, inset, reach)
+            const fade = 1 - ramp(reach - 0.02, reach, Math.max(qx, qz))
+            if (which === 1) slide(p, k, ((p[k] < 0 ? -1 : 1) * (inner - inset) - p[k]) * 0.5 * fade)
+            else if (which === 2) slide(p, k + 2, ((p[k + 2] < 0 ? -1 : 1) * (inner - inset) - p[k + 2]) * 0.5 * fade)
+          }
+          for (let side = 0; side < 2; side++) {
+            const o = side === 0 ? k : k + 2
+            const q = side === 0 ? qx : qz
+            const along = Math.abs(side === 0 ? tz : tx) / tl
+            const inset = band * ramp(0.8, 0.95, along)
+            const which = astride(q, qy, inset, reach)
+            const fade = 1 - ramp(reach - 0.02, reach, Math.max(q, qy))
+            if (which === 1) slide(p, o, ((p[o] < 0 ? -1 : 1) * (inner - inset) - p[o]) * 0.5 * fade)
+            else if (which === 2) slide(p, k + 1, (box.top - box.radius - inset - p[k + 1]) * 0.5 * fade)
+          }
+        }
+      }
+
+      // Nor may the ribbon between two points cut through the box where both are outside it (across an edge):
+      // each segment is tried at three places along it, and its ends are moved until those are outside too.
+      for (let i = 0; i < n - 1; i++) {
+        const a = i * 3
+        const b = a + 3
+        const fixedA = i < first
+        const fixedB = i + 1 > last
+        if (fixedA && fixedB) continue
+        for (let part = 1; part <= 3; part++) {
+          const f = part / 4
+          if (band > 0) {
+            // Where the ribbon goes over an edge between two of its points, it does so clear of the corners at
+            // the edge's ends, as its points do (above): both ends of the segment are slid along the edge.
+            const inner = box.half - box.radius
+            const reach = box.radius + skin + 0.02
+            const mx = p[a] + (p[b] - p[a]) * f
+            const my = p[a + 1] + (p[b + 1] - p[a + 1]) * f
+            const mz = p[a + 2] + (p[b + 2] - p[a + 2]) * f
+            const qx = Math.abs(mx) - inner
+            const qy = my - (box.top - box.radius)
+            const qz = Math.abs(mz) - inner
+            let o = -1
+            let move = 0
+            const overZ = over(qx, qy, reach)
+            const overX = over(qz, qy, reach)
+            const overY = over(qx, qz, reach)
+            if (overZ > 0 && overZ >= overX && overZ >= overY) {
+              const past = Math.abs(mz) - (inner - band)
+              if (past > 0) {
+                o = 2
+                move = (mz < 0 ? 1 : -1) * past * overZ
+              }
+            } else if (overX > 0 && overX >= overY) {
+              const past = Math.abs(mx) - (inner - band)
+              if (past > 0) {
+                o = 0
+                move = (mx < 0 ? 1 : -1) * past * overX
+              }
+            } else if (overY > 0) {
+              const past = my - (box.top - box.radius - band)
+              if (past > 0) {
+                o = 1
+                move = -past * overY
+              }
+            }
+            if (o >= 0) {
+              if (!fixedA) slide(p, a + o, move * 0.5)
+              if (!fixedB) slide(p, b + o, move * 0.5)
+            }
+          }
+          const d = boxDistance(box, p[a] + (p[b] - p[a]) * f, p[a + 1] + (p[b + 1] - p[a + 1]) * f, p[a + 2] + (p[b + 2] - p[a + 2]) * f, grad) - skin
+          if (d >= 1e-4) continue
+          // It rests on the box here, between its points (over an edge): the box holds it here as it holds a point.
+          if (pass === PASSES - 1) {
+            const gx = grad[0]
+            const gy = grad[1]
+            const gz = grad[2]
+            if (!fixedA) rub(prev, p, a, gx, gy, gz, 0.0012 * grip, 0.12 * grip)
+            if (!fixedB) rub(prev, p, b, gx, gy, gz, 0.0012 * grip, 0.12 * grip)
+            boxDistance(box, p[a] + (p[b] - p[a]) * f, p[a + 1] + (p[b + 1] - p[a + 1]) * f, p[a + 2] + (p[b + 2] - p[a + 2]) * f, grad)
+          }
+          // (A segment that lies on a face is not in it: only a real cut is undone, or its points would be
+          // lifted off the face a hair at a time.)
+          if (d >= -1e-4) continue
+          // The least the two ends can move for that place to come out by `d`.
+          const wa = fixedA ? 0 : 1 - f
+          const wb = fixedB ? 0 : f
+          const share = -d / (wa * (1 - f) + wb * f)
+          p[a] += grad[0] * share * wa
+          p[a + 1] += grad[1] * share * wa
+          p[a + 2] += grad[2] * share * wa
+          p[b] += grad[0] * share * wb
+          p[b + 1] += grad[1] * share * wb
+          p[b + 2] += grad[2] * share * wb
+        }
+      }
+
+      // Last of all the points themselves, and what the surfaces hold of them: nothing moves a point after that.
       for (let i = first; i <= last; i++) {
         const k = i * 3
         const d = boxDistance(box, p[k], p[k + 1], p[k + 2], grad) - skin
@@ -386,6 +563,7 @@ export function createSim(chains: Chain[], world: World): Sim {
           if (pass === PASSES - 1) rub(prev, p, k, 0, 1, 0, 0.0005 * rough, 0.1 * rough)
         }
       }
+
     }
   }
 

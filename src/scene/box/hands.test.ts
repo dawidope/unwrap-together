@@ -104,11 +104,24 @@ describe('hands on the ribbon', () => {
   })
 
   it("the elf takes the giver's tail from where it hangs", () => {
-    // The elf's hand starts from a point written down in shared/boxRig.ts; the tail's drape is worked out by
-    // the simulation. If the drape changes and the point does not, the elf's tail would jump when it takes it.
+    // The elf's hand starts from GIVER_TAIL_REST (shared/boxRig.ts, from the baked drape): a point half way
+    // between where the tail's end hangs on the two tiers, so within a centimetre and a half of it on either.
+    // If the drape changes and that point does not follow, the elf's tail would jump when it takes it.
+    const rest = new Vector3(...GIVER_TAIL_REST)
     for (const low of [false, true]) {
-      const end = createRibbon(LOOKS['bone-cinnabar'], low).end(0, new Vector3())
-      expect(end.distanceTo(new Vector3(...GIVER_TAIL_REST))).toBeLessThan(0.03)
+      const rig = createRibbon(LOOKS['bone-cinnabar'], low)
+      const end = new Vector3()
+      expect(rig.end(0, end).distanceTo(rest)).toBeLessThan(0.015)
+      // And after the tail has been pulled out, let go and has found its way back, not only as first mounted.
+      for (let i = 0; i < 60; i++) {
+        rig.hold(0, -1.25, 0.3, 0.66, 0.9)
+        rig.update(1 / 60)
+      }
+      rig.drop(0)
+      for (let i = 0; i < 300; i++) rig.update(1 / 60)
+      expect(rig.chains[0].grip).toBe(1)
+      expect(rig.end(0, end).distanceTo(rest)).toBeLessThan(0.015)
+      rig.dispose()
     }
   })
 

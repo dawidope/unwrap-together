@@ -1,7 +1,7 @@
-/* Direction "The Tag" (spec §12): the gift sits on a sheet of spruce-green block-printed wrapping
+/* Direction "The Tag": the gift sits on a sheet of spruce-green block-printed wrapping
    paper. Everything the interface says is on a manila gift tag; one length of red-and-white baker's
    twine ties the tag to the bow and the two people to each other. Printed type is the app speaking,
-   handwriting is always a person. Mockups: design/ui-directions-v2/3-the-tag/. */
+   handwriting is always a person. */
 
 :root{
   --paper:#1F4A3A; --paper-dim:#12291F; --print:#2E6652;

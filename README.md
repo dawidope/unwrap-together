@@ -1,54 +1,98 @@
 # Unwrap Together
 
-Vite + React SPA on the CDN, plus a Netlify Server backend (`netlify/server/index.ts`) that owns `/api/*` and `/ws` (WebSocket rooms, Netlify Blobs storage).
+**Wrap a photo and a note as a box or a Christmas piñata, send a link, and open it together live, from anywhere.**
 
-Rooms live in the server's memory, so the server runs as one instance (`config.scale.max = 1`); snapshots go to Blobs as the opening moves and before a shutdown.
+[Live site](https://unwrap-together.netlify.app) · [Try it alone (piñata)](https://unwrap-together.netlify.app/demo) · [Try it alone (box)](https://unwrap-together.netlify.app/demo?mode=box)
 
-Site: https://unwrap-together.netlify.app (site id `6a15b22e-7907-4435-be56-e9264772630b`)
+<!-- DEMO VIDEO / GIF HERE -->
+
+Built for **[Netlify Unwrapped](https://www.netlify.com/unwrapped/)**, Netlify's December 2026 hackathon (Week 1 track, theme: *Gifting*, featured primitive: *Netlify Server*).
+
+## What it is
+
+You wrap a photo and a note as a paper-wrapped box or a seven-point Christmas piñata, then send a link. The other person opens it with you, live, even from another city, with a video and voice call running underneath.
+
+- **The box:** you both pull the ribbon at once until it lets go, then the recipient peels the paper away.
+- **The piñata:** the giver holds the rope while the recipient swings. Every hit cracks the star until it bursts in slow motion.
+
+Either way the photo develops as a polaroid with your note. The recipient's reaction clip is recorded on their own device and goes nowhere unless they choose to send it.
+
+No accounts, no login, free.
+
+## Try it in 2 minutes
+
+1. Open [/demo](https://unwrap-together.netlify.app/demo). You are the recipient, and an elf holds the rope.
+2. Swipe across the star to swing. It takes about ten good hits; the last one bursts it in slow motion.
+3. The photo develops as a polaroid with the note.
+4. Optional: scan the QR code on the page with a phone to take the rope over from the elf.
+5. Try [/demo?mode=box](https://unwrap-together.netlify.app/demo?mode=box): drag your end of the ribbon until it releases, then peel the paper.
+
+## How it works
+
+A Vite + React single-page app on Netlify's CDN, and one Netlify Server backend (`netlify/server/index.ts`) that owns `/api/*` and the `/ws` WebSocket.
+
+- **One room per gift.** A WebSocket room holds both people's live state. The server is the referee: it assigns the seats, decides when the ribbon lets go, counts every piñata hit and its damage, and picks the shared burst seed, so both screens see the same explosion.
+- **The call.** Video and voice go peer to peer over WebRTC; the server only relays the call setup (signalling), and only between the two seats. When the two devices can't connect directly, the picture (a ~10 fps camera flipbook) and the voice (16 kHz) go through the server instead. Video and voice are never stored.
+- **Survives restarts.** Rooms live in the server's memory, so it runs as a single instance (`scale.max = 1`). Room snapshots go to Netlify Blobs as the opening moves and before a shutdown, so an opening resumes in the same phase after a restart or scale-to-zero.
+- **The elf.** In the demo, a server-side bot holds the giver's end, so you can play alone. A phone that opens the QR link takes the seat over.
+- **Staying alive.** The server pings every 25 s and frees a dead seat, so the room pauses (or the elf returns). The client reconnects with backoff, and at once on a restart notice.
+- **Limits.** Per IP and hour: 20 gifts and, counted apart, 120 demo gifts. Signalling, flipbook frames and voice chunks are size-capped and rate-limited per client.
+
+Privacy note: as in any video call, a direct peer-to-peer call shows each side's network address to the other.
+
+### The posadas note
+
+The seven-point star piñata is a Mexican Christmas tradition of *las posadas* (16 to 24 December). Its seven points are traditionally said to stand for the seven deadly sins, breaking it blindfolded for faith overcoming temptation, and the falling sweets for blessings. Unwrap Together turns that shared moment into something two people can do apart.
+
+## Built with
+
+Vite, React 19, three.js with React Three Fiber, Zustand, Web Audio, WebRTC, Netlify Server, Netlify Blobs.
+
+All 3D, all sounds (synthesised with Web Audio, no audio files) and the demo photo were made for this project. Fonts come from Google Fonts (SIL OFL). See [CREDITS.md](CREDITS.md).
+
+## Project layout
+
+```
+src/        the app: pages, 3D scene, UI, camera/voice/reaction, sound
+server/     rooms, the elf bot, gift API, rate limits, Blobs storage
+shared/     protocol, game rules and seeded RNG used by both sides
+netlify/    the Netlify Server entry point
+scripts/    smoke test, HTTPS LAN dev server, social image capture
+```
 
 ## Run locally
+
+Needs Node 24 and the [Netlify CLI](https://docs.netlify.com/cli/get-started/).
 
 ```
 npm i
 netlify dev --port 8890      # Vite + Netlify Server + local Blobs sandbox
 ```
 
-Then open **http://localhost:5173** (Vite), not 8890. On Windows `netlify dev` sends every path to the Netlify Server handler, so the UI 404s on 8890. `vite.config.ts` proxies `/api` and `/ws` to `NETLIFY_DEV_URL` (default `http://localhost:8890`), so the page on 5173 talks to the real API and rooms.
+Then open **http://localhost:5173** (Vite). `vite.config.ts` proxies `/api` and `/ws` to `NETLIFY_DEV_URL` (default `http://localhost:8890`), so the page talks to the real API and rooms. On Windows, `netlify dev` sends every path on 8890 to the server handler, so use 5173 for the UI.
 
-Port 8888 (the default) is taken by Docker/WSL on the dev machine, hence `--port 8890`. `netlify.toml` has a `[dev]` block that starts Vite on 5173.
+### On your phone (camera and mic)
 
-### Test on your phone (camera + mic)
-
-WebRTC needs a secure context, so plain `http://192.168.x.x` cannot use the camera or microphone. Run the backend and the HTTPS LAN server:
+WebRTC needs a secure context, so plain `http://192.168.x.x` can't use the camera or microphone. Run the backend and the HTTPS LAN server:
 
 ```
 netlify dev --port 8890
 npm run dev:lan               # Vite over HTTPS (self-signed) on 0.0.0.0:5190
 ```
 
-Open `https://<your LAN IP>:5190` on the phone (same Wi-Fi) and accept the certificate warning once (Advanced, then Proceed). `/api` and `/ws` are proxied to the backend as on 5173.
+Open `https://<your LAN IP>:5190` on the phone (same Wi-Fi) and accept the certificate warning once.
 
-## Test
+## Tests
 
 ```
-npx vitest run
-BASE=http://localhost:8890 node scripts/smoke.mjs   # health, demo gift, WebSocket welcome, demo photo
-BASE=http://localhost:5173 node scripts/smoke.mjs   # the same through the Vite proxy
-BASE=https://unwrap-together.netlify.app node scripts/smoke.mjs
+npm test                                             # unit tests (Vitest)
+BASE=http://localhost:8890 node scripts/smoke.mjs    # health, demo gift, WebSocket welcome, demo photo
 ```
 
-Rate limits, per IP and per hour: 20 gifts (`POST /api/gifts`) and, counted apart, 120 demo gifts (`POST /api/demo`). Every smoke run makes a demo gift; do not loop it.
+Every smoke run creates a demo gift, so don't loop it against the live site.
 
-Server code runs un-bundled under Node type stripping in `netlify dev`: relative imports in `server/`, `shared/`, `netlify/` need `.ts` extensions and no TS parameter properties/enums (`erasableSyntaxOnly` enforces this).
+Server code runs un-bundled under Node type stripping in `netlify dev`: relative imports in `server/`, `shared/` and `netlify/` need `.ts` extensions, and TS parameter properties and enums are off (`erasableSyntaxOnly`).
 
-## Deploy (credit budget)
+## License
 
-- Production only via `netlify deploy --build --prod`. Each costs 15 credits of a 300/month team budget: max 8 for the hackathon.
-- Never connect Git / continuous deployment. No `netlify init`.
-- Drafts (`netlify deploy --build`, no `--prod`) are for testing fixes.
-
-**Production deploys used: 4 (last 2026-12-06)**
-
-## Phone testing
-
-`netlify dev --live` exists in CLI 27 (`-l, --live [subdomain]`, public HTTPS tunnel). Use that for phone testing; fall back to a draft deploy (`netlify deploy --build`) if the tunnel misbehaves.
+[MIT](LICENSE)

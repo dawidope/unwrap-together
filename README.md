@@ -4,9 +4,7 @@
 
 [Live site](https://unwrap-together.netlify.app) · [Try it alone (piñata)](https://unwrap-together.netlify.app/demo) · [Try it alone (box)](https://unwrap-together.netlify.app/demo?mode=box)
 
-[![The piñata bursting, live on two phones](media/preview.gif)](media/unwrap-together-film.mp4)
-
-▶ **[Watch the 34-second film](media/unwrap-together-film.mp4)** (MP4, with music)
+https://github.com/user-attachments/assets/115fc1be-469d-4f27-975b-056a464fc0c8
 
 | Swing | The burst, in slow motion | The polaroid develops | Or a box: pull together |
 |---|---|---|---|

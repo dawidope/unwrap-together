@@ -8,7 +8,7 @@ Social preview image (`public/og.jpg`): a capture of this app's own landing page
 
 Favicon (`public/favicon.svg`): an original drawing of a ribbon bow, made for this project.
 
-## The promo film (`media/`)
+## The promo film (in the README)
 
 Music: "Up on a Housetop" Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/ — trimmed and edited for the film.
 

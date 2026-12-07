@@ -4,7 +4,13 @@
 
 [Live site](https://unwrap-together.netlify.app) · [Try it alone (piñata)](https://unwrap-together.netlify.app/demo) · [Try it alone (box)](https://unwrap-together.netlify.app/demo?mode=box)
 
-<!-- DEMO VIDEO / GIF HERE -->
+[![The piñata bursting, live on two phones](media/preview.gif)](media/unwrap-together-film.mp4)
+
+▶ **[Watch the 34-second film](media/unwrap-together-film.mp4)** (MP4, with music)
+
+| Swing | The burst, in slow motion | The polaroid develops | Or a box: pull together |
+|---|---|---|---|
+| ![Sophie swings at the star while Daniel holds the rope](media/screens/pinata_recipient_swinging.jpg) | ![The star bursts in slow motion](media/screens/pinata_recipient_burst_slowmo.jpg) | ![The photo develops as a polaroid with the note](media/screens/pinata_recipient_polaroid.jpg) | ![Both pull the ribbon of the box](media/screens/box_recipient_ribbon.jpg) |
 
 Built for **[Netlify Unwrapped](https://www.netlify.com/unwrapped/)**, Netlify's December 2026 hackathon (Week 1 track, theme: *Gifting*, featured primitive: *Netlify Server*).
 
